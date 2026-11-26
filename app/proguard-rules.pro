@@ -1,0 +1,2 @@
+-keepclassmembers class de.lennart.embyfuse.data.** { *** Companion; }
+-keepclasseswithmembers class de.lennart.embyfuse.data.** { kotlinx.serialization.KSerializer serializer(...); }
