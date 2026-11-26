@@ -1,4 +1,4 @@
-# EmbyFuse
+# Pethron
 
 Moderner Emby-Client für Android im Stil von Infuse (Kotlin, Jetpack Compose, Media3/ExoPlayer).
 
