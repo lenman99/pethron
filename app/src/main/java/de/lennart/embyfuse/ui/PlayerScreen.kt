@@ -599,7 +599,16 @@ private fun PlayerContent(p: Prepared, c: AppContainer, onSwitch: (String) -> Un
                             dragging = null
                         },
                         colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent),
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp).onPreviewKeyEvent { e ->
+                            // D-pad seeking; holding the key accelerates.
+                            val dir = when (e.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0 }
+                            if (dir == 0) return@onPreviewKeyEvent false
+                            if (e.type == KeyEventType.KeyDown) {
+                                val rep = e.nativeKeyEvent.repeatCount
+                                seekBy(dir * (if (rep > 10) 60_000L else if (rep > 3) 30_000L else 10_000L)); touch++
+                            }
+                            true
+                        },
                     )
                     Text("-" + formatTime((dur - shown).coerceAtLeast(0)), fontSize = 12.sp)
                 }

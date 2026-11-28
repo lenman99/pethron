@@ -440,6 +440,7 @@ class EmbyApi(private val session: SessionStore) {
     }
 
     fun backdropUrl(item: BaseItem, width: Int = 1280): String? = when {
+        item.type == "Episode" && item.imageTags["Primary"] != null -> imageUrl(item.id, "Primary", item.imageTags["Primary"], width)
         item.backdropImageTags.isNotEmpty() -> imageUrl(item.id, "Backdrop", item.backdropImageTags[0], width)
         item.parentBackdropItemId != null && item.parentBackdropImageTags.isNotEmpty() ->
             imageUrl(item.parentBackdropItemId, "Backdrop", item.parentBackdropImageTags[0], width)

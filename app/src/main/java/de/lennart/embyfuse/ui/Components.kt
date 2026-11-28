@@ -72,17 +72,32 @@ sealed interface Load<out T> {
     data class Err(val error: Throwable) : Load<Nothing>
 }
 
+private class Cached(val value: Any?, val at: Long)
+private val loadCache = HashMap<String, Cached>()
+
+/**
+ * Shows the last result immediately and only refetches when it is older than 60 s,
+ * so coming back to a screen neither flashes nor reshuffles its content.
+ */
 @Composable
-fun <T> rememberLoad(vararg keys: Any?, block: suspend () -> T): State<Load<T>> =
-    produceState<Load<T>>(Load.Loading, *keys) {
+fun <T> rememberLoad(vararg keys: Any?, block: suspend () -> T): State<Load<T>> {
+    val cacheKey = block.javaClass.name + keys.toList()
+    val hit = loadCache[cacheKey]
+    @Suppress("UNCHECKED_CAST")
+    return produceState<Load<T>>(if (hit != null) Load.Ok(hit.value as T) else Load.Loading, *keys) {
+        if (hit != null) {
+            value = Load.Ok(hit.value as T)
+            if (System.currentTimeMillis() - hit.at < 60_000) return@produceState
+        }
         value = try {
-            Load.Ok(block())
+            Load.Ok(block().also { loadCache[cacheKey] = Cached(it, System.currentTimeMillis()) })
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Load.Err(e)
+            if (hit != null) value else Load.Err(e)
         }
     }
+}
 
 @Composable
 fun <T> LoadView(state: Load<T>, onRetry: () -> Unit, content: @Composable (T) -> Unit) {
@@ -132,10 +147,11 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 fun PosterCard(item: BaseItem, modifier: Modifier = Modifier.width(120.dp), onClick: () -> Unit) {
     val api = LocalContext.current.container.api
     var menu by remember { mutableStateOf(false) }
-    Column(modifier.appear().tvFocus().pressClick(onClick, { menu = true })) {
+    val owner = androidx.compose.runtime.saveable.rememberSaveable { java.util.UUID.randomUUID().toString() }
+    Column(modifier.appear().tvFocus(inset = 5.dp).pressClick({ activeCard = owner; onClick() }, { menu = true })) {
         ItemMenu(item, menu, { menu = false })
         Box(
-            Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp))
+            Modifier.cardBounds(item.id, owner).fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
             AsyncImage(
@@ -182,10 +198,11 @@ fun Badge(item: BaseItem, modifier: Modifier = Modifier) {
 fun LandscapeCard(item: BaseItem, width: Dp = 260.dp, inResume: Boolean = false, onClick: () -> Unit) {
     val api = LocalContext.current.container.api
     var menu by remember { mutableStateOf(false) }
-    Column(Modifier.width(width).appear().tvFocus().pressClick(onClick, { menu = true })) {
+    val owner = androidx.compose.runtime.saveable.rememberSaveable { java.util.UUID.randomUUID().toString() }
+    Column(Modifier.width(width).appear().tvFocus(inset = 5.dp).pressClick({ activeCard = owner; onClick() }, { menu = true })) {
         ItemMenu(item, menu, { menu = false }, inResume)
         Box(
-            Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))
+            Modifier.cardBounds(item.id, owner).fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
             AsyncImage(
@@ -231,15 +248,17 @@ fun Context.isTv(): Boolean {
 
 /** Visible D-pad focus: orange border and slight zoom. Must be applied before `clickable`. */
 @Composable
-fun Modifier.tvFocus(shape: Shape = RoundedCornerShape(10.dp)): Modifier {
+fun Modifier.tvFocus(shape: Shape = RoundedCornerShape(10.dp), scaleOnFocus: Boolean = true, inset: Dp = 0.dp): Modifier {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        if (focused) 1.07f else 1f, spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow), label = "focus",
+        if (focused && scaleOnFocus) 1.07f else 1f, spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow), label = "focus",
     )
+    val pad = if (LocalContext.current.isTv()) inset else 0.dp
     return this
-        .onFocusChanged { focused = it.isFocused }
+        .onFocusChanged { focused = it.hasFocus }
         .scale(scale)
         .border(3.dp, if (focused) Accent else Color.Transparent, shape)
+        .padding(pad)
 }
 
 /** Click with a springy press-down scale instead of a ripple. */
@@ -274,4 +293,68 @@ fun TitleLogo(item: BaseItem, fallback: String, modifier: Modifier = Modifier, m
         contentScale = ContentScale.Fit, alignment = Alignment.CenterStart,
         loading = { text() }, error = { text() },
     )
+}
+
+// Shared-element plumbing: the nav host provides these so covers can fly between screens and the mini player.
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+val LocalSharedScope = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.animation.SharedTransitionScope?> { null }
+val LocalAnimScope = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.animation.AnimatedVisibilityScope?> { null }
+
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.sharedCover(key: String): Modifier {
+    val shared = LocalSharedScope.current ?: return this
+    val anim = LocalAnimScope.current ?: return this
+    return with(shared) { this@sharedCover.sharedElement(rememberSharedContentState(key), anim) }
+}
+
+/** The card the user last tapped; only it takes part in the card→detail container transform. */
+var activeCard by androidx.compose.runtime.mutableStateOf<Any?>(null)
+
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.cardBounds(itemId: String, owner: Any, shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(10.dp)): Modifier {
+    if (activeCard != owner) return this
+    return containerBounds(itemId, shape)
+}
+
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.containerBounds(itemId: String, shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(0.dp)): Modifier {
+    val shared = LocalSharedScope.current ?: return this
+    val anim = LocalAnimScope.current ?: return this
+    return with(shared) {
+        this@containerBounds.sharedBounds(
+            rememberSharedContentState("item-$itemId"), anim,
+            enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut(),
+            resizeMode = androidx.compose.animation.SharedTransitionScope.ResizeMode.ScaleToBounds(ContentScale.Crop, Alignment.Center),
+            clipInOverlayDuringTransition = object : androidx.compose.animation.SharedTransitionScope.OverlayClip {
+                override fun getClipPath(
+                    sharedContentState: androidx.compose.animation.SharedTransitionScope.SharedContentState,
+                    bounds: androidx.compose.ui.geometry.Rect,
+                    layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                    density: androidx.compose.ui.unit.Density,
+                ): androidx.compose.ui.graphics.Path {
+                    val r = with(density) { 10.dp.toPx() }
+                    return androidx.compose.ui.graphics.Path().apply {
+                        addRoundRect(androidx.compose.ui.geometry.RoundRect(bounds, androidx.compose.ui.geometry.CornerRadius(r)))
+                    }
+                }
+            },
+        )
+    }
+}
+
+/** D-pad focus ring for buttons (no zoom). */
+@Composable
+fun Modifier.tvRing(shape: Shape = androidx.compose.foundation.shape.CircleShape): Modifier = tvFocus(shape, scaleOnFocus = false)
+
+/** On TV, a focused item scrolls to a fixed spot (30 % from the leading edge) so the page moves predictably. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+val TvBringIntoViewSpec = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val target = containerSize * 0.3f
+        // Already fully visible and past the pivot -> don't move; otherwise snap to the pivot.
+        return offset - target
+    }
 }

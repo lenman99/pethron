@@ -8,6 +8,12 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -136,9 +142,10 @@ fun HomeScreen(
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
                         items(data.views, key = { it.id }) { lib ->
                             Box(
-                                Modifier.width(180.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))
+                                Modifier.width(180.dp).aspectRatio(16f / 9f)
+                                    .tvFocus(RoundedCornerShape(10.dp), inset = 4.dp).clip(RoundedCornerShape(10.dp))
                                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .tvFocus().clickable { onLibrary(lib) },
+                                    .clickable { onLibrary(lib) },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 AsyncImage(
@@ -162,7 +169,7 @@ fun HomeScreen(
             }
             var menu by remember { mutableStateOf(false) }
             if (LocalContext.current.isTv()) Box(Modifier.align(Alignment.TopEnd).statusBarsPadding()) {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Menü") }
+                IconButton(onClick = { menu = true }, modifier = Modifier.tvRing()) { Icon(Icons.Default.MoreVert, "Menü") }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(text = { Text("Abmelden (${c.session.userName})") }, onClick = { menu = false; onLogout() })
                 }
@@ -192,10 +199,10 @@ private fun Hero(items: List<BaseItem>, onOpen: (BaseItem) -> Unit, onPlay: (Bas
     }
     val size = if (tv) Modifier.fillMaxWidth().height(340.dp) else Modifier.fillMaxWidth().aspectRatio(16f / 10f)
     Box(size.clip(RoundedCornerShape(0.dp))) {
-        HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { i ->
+        HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, userScrollEnabled = !tv) { i ->
             val item = items[i]
             var menu by remember { mutableStateOf(false) }
-            Box(Modifier.fillMaxSize().tvFocus(RoundedCornerShape(0.dp)).combinedClickable(onClick = { onOpen(item) }, onLongClick = { menu = true })) {
+            Box(Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.tvFocus(RoundedCornerShape(0.dp), scaleOnFocus = false).combinedClickable(onClick = { onOpen(item) }, onLongClick = { menu = true }))) {
                 ItemMenu(item, menu, { menu = false }, false)
                 val active = pager.settledPage == i
                 val zoom by androidx.compose.animation.core.animateFloatAsState(
@@ -222,6 +229,25 @@ private fun Hero(items: List<BaseItem>, onOpen: (BaseItem) -> Unit, onPlay: (Bas
                     }
                 }
             }
+        }
+        // TV: one focus target; left/right change the slide programmatically instead of moving focus between pages.
+        if (tv) {
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            Box(
+                Modifier.fillMaxSize()
+                    .onPreviewKeyEvent { e ->
+                        val d = when (e.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0 }
+                        if (d == 0) return@onPreviewKeyEvent false
+                        val target = pager.currentPage + d
+                        if (e.type == KeyEventType.KeyDown && target in items.indices) {
+                            touched++
+                            scope.launch { pager.scrollToPage(target) }
+                        }
+                        target in items.indices
+                    }
+                    .tvFocus(RoundedCornerShape(0.dp), scaleOnFocus = false)
+                    .combinedClickable(onClick = { onOpen(items[pager.currentPage]) }, onLongClick = { onPlay(items[pager.currentPage]) })
+            )
         }
         if (items.size > 1) Row(
             Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),

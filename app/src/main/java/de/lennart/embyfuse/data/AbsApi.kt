@@ -61,6 +61,9 @@ class AbsEpisode(val id: String, val title: String, val duration: Double, val pr
 
 class AbsDetail(
     val item: AbsItem,
+    val libraryId: String?,
+    val seriesId: String?,
+    val seriesLabel: String?,
     val narrator: String?,
     val description: String?,
     val chapters: List<AbsChapter>,
@@ -177,7 +180,7 @@ class AbsApi(private val store: AbsStore, private val deviceId: () -> String) {
 
     suspend fun series(libraryId: String): List<AbsSeries> {
         val progress = progressMap()
-        val o = call("GET", "/api/libraries/$libraryId/series", mapOf("limit" to "200", "sort" to "name", "minified" to "1")).jsonObject
+        val o = call("GET", "/api/libraries/$libraryId/series", mapOf("limit" to "500", "sort" to "name", "minified" to "1")).jsonObject
         return o["results"]?.jsonArray.orEmpty().mapNotNull {
             val so = it.jsonObject
             fun seq(b: JsonObject): Double {
@@ -190,6 +193,15 @@ class AbsApi(private val store: AbsStore, private val deviceId: () -> String) {
             if (books.isEmpty()) null else AbsSeries(str(so, "id").orEmpty(), str(so, "name").orEmpty(), books)
         }
     }
+
+    /** For every series whose latest finished book is followed by an untouched one, that next book. */
+    suspend fun nextInSeries(libraryId: String): List<AbsItem> =
+        series(libraryId).mapNotNull { s ->
+            val last = s.books.indexOfLast { it.progress >= 0.97f }
+            s.books.getOrNull(last + 1)?.takeIf { last >= 0 && it.progress < 0.01f }
+        }
+
+    suspend fun seriesById(libraryId: String, seriesId: String): AbsSeries? = series(libraryId).firstOrNull { it.id == seriesId }
 
     suspend fun inProgress(): List<AbsItem> {
         val progress = progressMap()
@@ -221,8 +233,12 @@ class AbsApi(private val store: AbsStore, private val deviceId: () -> String) {
                 (ep?.get("isFinished") as? JsonPrimitive)?.booleanOrNull == true,
             )
         }.reversed()
+        val ser = (meta?.get("series") as? JsonArray)?.firstOrNull()?.let { it as? JsonObject }
         return AbsDetail(
             item = parseItem(o, num(prog, "progress")?.toFloat() ?: 0f),
+            libraryId = str(o, "libraryId"),
+            seriesId = str(ser, "id"),
+            seriesLabel = ser?.let { str(it, "name") + (str(it, "sequence")?.takeIf { q -> q.isNotBlank() }?.let { q -> " · Band $q" } ?: "") },
             narrator = str(meta, "narratorName"),
             description = str(meta, "description"),
             chapters = parseChapters(media?.get("chapters") as? JsonArray),

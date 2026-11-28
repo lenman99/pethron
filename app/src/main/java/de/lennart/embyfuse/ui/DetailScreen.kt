@@ -45,6 +45,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -82,8 +85,12 @@ fun DetailScreen(
         val seasons = if (item.type == "Series") c.api.seasons(item.id) else emptyList()
         DetailData(item, seasons)
     }
-    LoadView(state, onRetry = { retry++ }) { data ->
-        DetailContent(data, c, onBack, onPlay)
+    Box(Modifier.fillMaxSize().background(Bg)) {
+        // Placeholder target for the poster morph until the real backdrop is loaded.
+        if (state !is Load.Ok) Box(Modifier.fillMaxWidth().then(if (androidx.compose.ui.platform.LocalContext.current.isTv()) Modifier.height(250.dp) else Modifier.aspectRatio(16f / 9f)).containerBounds(itemId).background(MaterialTheme.colorScheme.surfaceVariant))
+        LoadView(state, onRetry = { retry++ }) { data ->
+            DetailContent(data, c, onBack, onPlay)
+        }
     }
 }
 
@@ -118,12 +125,15 @@ private fun DetailContent(
 
     if (item.type == "Movie" || item.type == "Series") ThemeMusic(item.id)
 
+    val tv = androidx.compose.ui.platform.LocalContext.current.isTv()
+    // On TV a full 16:9 backdrop would fill the whole screen and push the details out of view.
+    val heroShape = if (tv) Modifier.fillMaxWidth().height(250.dp) else Modifier.fillMaxWidth().aspectRatio(16f / 9f)
     Box(Modifier.fillMaxSize()) {
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
         // Backdrop stays fixed; content scrolls over it and the image dims gradually.
         val dim = if (listState.firstVisibleItemIndex > 0) 0.85f
             else (listState.firstVisibleItemScrollOffset / 900f).coerceIn(0f, 0.85f)
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+        Box(heroShape.containerBounds(item.id)) {
             AsyncImage(c.api.backdropUrl(item), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             Box(
                 Modifier.fillMaxSize().background(
@@ -132,8 +142,12 @@ private fun DetailContent(
             )
             Box(Modifier.fillMaxSize().background(Bg.copy(alpha = dim)))
         }
-        LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 32.dp)) {
-            item { Spacer(Modifier.fillMaxWidth().aspectRatio(16f / 9f).padding(bottom = 0.dp)) }
+        // Logo and details appear once the poster has morphed into the backdrop.
+        var revealed by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { kotlinx.coroutines.delay(300); revealed = true }
+        val reveal by androidx.compose.animation.core.animateFloatAsState(if (revealed) 1f else 0f, androidx.compose.animation.core.tween(350), label = "reveal")
+        LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 32.dp), modifier = Modifier.graphicsLayer { alpha = reveal }) {
+            item { Spacer(heroShape) }
             item {
                 Column(Modifier.padding(horizontal = 16.dp)) {
 TitleLogo(item, item.seriesName ?: item.name, maxHeight = 100.dp)
@@ -158,17 +172,18 @@ TitleLogo(item, item.seriesName ?: item.name, maxHeight = 100.dp)
                         Button(
                             onClick = { if (item.type == "Series") playSeries() else onPlay(item.id, false) },
                             colors = ButtonDefaults.buttonColors(containerColor = Accent),
+                            modifier = Modifier.tvRing(),
                         ) {
                             Icon(Icons.Default.PlayArrow, null)
                             Text(if (item.progress > 0f) "Fortsetzen" else "Abspielen")
                         }
                         if (item.isPlayable && item.progress > 0f) {
-                            OutlinedButton(onClick = { onPlay(item.id, true) }) {
+                            OutlinedButton(onClick = { onPlay(item.id, true) }, modifier = Modifier.tvRing()) {
                                 Icon(Icons.Default.Replay, null); Text("Von vorn")
                             }
                         }
                         if (item.isPlayable) DownloadButton(item, c, selSource, downloads.firstOrNull { it.id == item.id })
-                        IconButton(onClick = {
+                        IconButton(modifier = Modifier.tvRing(), onClick = {
                             scope.launch {
                                 runCatching { c.api.setPlayed(item.id, !played) }.onSuccess {
                                     played = !played; c.refresh.value++
@@ -239,12 +254,12 @@ TitleLogo(item, item.seriesName ?: item.name, maxHeight = 100.dp)
                 }
             }
         }
-        IconButton(onClick = onBack, modifier = Modifier.statusBarsPadding().padding(4.dp)) {
+        IconButton(onClick = onBack, modifier = Modifier.statusBarsPadding().padding(4.dp).tvRing()) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück", tint = Color.White)
         }
         var menu by remember { mutableStateOf(false) }
         Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(4.dp)) {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Menü", tint = Color.White) }
+            IconButton(onClick = { menu = true }, modifier = Modifier.tvRing()) { Icon(Icons.Default.MoreVert, "Menü", tint = Color.White) }
             ItemMenu(item, menu, { menu = false })
         }
     }
@@ -265,12 +280,12 @@ private fun DownloadButton(
     when {
         entry == null -> IconButton(
             onClick = { if (source != null) c.downloads.enqueue(item, source, c.api.posterUrl(item, 300)) },
-            enabled = source != null,
+            enabled = source != null, modifier = Modifier.tvRing(),
         ) { Icon(Icons.Default.Download, "Herunterladen") }
-        entry.done -> IconButton(onClick = { c.downloads.remove(item.id) }) {
+        entry.done -> IconButton(onClick = { c.downloads.remove(item.id) }, modifier = Modifier.tvRing()) {
             Icon(Icons.Default.Delete, "Download löschen", tint = Accent)
         }
-        else -> IconButton(onClick = { c.downloads.remove(item.id) }) {
+        else -> IconButton(onClick = { c.downloads.remove(item.id) }, modifier = Modifier.tvRing()) {
             Icon(Icons.Default.Close, "Download abbrechen", tint = Accent)
         }
     }
@@ -334,7 +349,7 @@ private fun TrackPickers(item: BaseItem, streams: List<de.lennart.embyfuse.data.
 
     Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (audios.isNotEmpty()) Box {
-            OutlinedButton(onClick = { audioMenu = true }) {
+            OutlinedButton(onClick = { audioMenu = true }, modifier = Modifier.tvRing()) {
                 Text("Ton: ${audioSel?.let { streamLabel(it, 0) } ?: "–"}", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
             }
             DropdownMenu(audioMenu, { audioMenu = false }) {
@@ -351,7 +366,7 @@ private fun TrackPickers(item: BaseItem, streams: List<de.lennart.embyfuse.data.
             }
         }
         Box {
-            OutlinedButton(onClick = { subMenu = true }) {
+            OutlinedButton(onClick = { subMenu = true }, modifier = Modifier.tvRing()) {
                 Text("Untertitel: ${subSel?.let { streamLabel(it, 0) } ?: "Aus"}", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
             }
             DropdownMenu(subMenu, { subMenu = false }) {

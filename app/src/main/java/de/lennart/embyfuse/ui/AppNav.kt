@@ -87,6 +87,7 @@ private val seerrTab = Tab("seerr", "Anfragen", Icons.Default.Movie)
 private val absTab = Tab("audiobooks", "Hörbücher", Icons.Default.Headphones)
 
 @Composable
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun AppNav() {
     val context = LocalContext.current
     val c = context.container
@@ -122,7 +123,8 @@ fun AppNav() {
     val visibleTabs = tabs.filter { liveTvOn || it.route != "livetv" } + listOfNotNull(seerrTab.takeIf { seerrOn }, absTab.takeIf { absOn })
     val onTab = route in visibleTabs.map { it.route } || route == "settings" || route == "seerr" || route == "audiobooks"
     val nowPlaying by c.audio.now.collectAsState()
-    val miniVisible = nowPlaying != null && onTab
+    val fullscreen = route == null || route == "login" || route == "audioplayer" || route.startsWith("player/") || route.startsWith("live/")
+    val miniVisible = nowPlaying != null && !fullscreen
     // Top bar hides while scrolling down and returns when scrolling up.
     var barHidden by remember { mutableStateOf(false) }
     LaunchedEffect(route) { barHidden = false }
@@ -172,13 +174,17 @@ fun AppNav() {
         },
     ) {
     Box(Modifier.fillMaxSize().imePadding()) {
+    androidx.compose.animation.SharedTransitionLayout {
+    CompositionLocalProvider(LocalSharedScope provides this) {
     Scaffold(
         containerColor = Bg,
         bottomBar = {
             Column(Modifier.pointerInput(Unit) { detectTapGestures { } }) {
-            if (miniVisible) MiniPlayer(onOpen = { nav.navigate("audioplayer") })
+            androidx.compose.animation.AnimatedVisibility(miniVisible, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+                CompositionLocalProvider(LocalAnimScope provides this) { MiniPlayer(onOpen = { nav.navigate("audioplayer") { launchSingleTop = true } }) }
+            }
             val imeOpen = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-            if (!tv && onTab && !imeOpen) NavigationBar(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)) {
+            if (!tv && !fullscreen && !imeOpen) NavigationBar(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)) {
                 visibleTabs.forEach { t ->
                     NavigationBarItem(
                         selected = route == t.route,
@@ -223,7 +229,10 @@ fun AppNav() {
             }
         }
         val tabInsets = if (!tv && onTab) androidx.compose.foundation.layout.PaddingValues(top = barPad, bottom = padding.calculateBottomPadding()) else androidx.compose.foundation.layout.PaddingValues()
-        CompositionLocalProvider(LocalTabInsets provides tabInsets) {
+        CompositionLocalProvider(
+            LocalTabInsets provides tabInsets,
+            *(if (tv) arrayOf(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides TvBringIntoViewSpec) else emptyArray()),
+        ) {
         NavHost(
             nav, startDestination = if (c.session.loggedIn) "home" else "login",
             enterTransition = { fadeIn(tween(340)) + slideInHorizontally(tween(340)) { it / 14 } + androidx.compose.animation.scaleIn(tween(340), initialScale = 0.96f) },
@@ -232,14 +241,14 @@ fun AppNav() {
             popExitTransition = { fadeOut(tween(220)) + slideOutHorizontally(tween(260)) { it / 14 } },
             modifier = Modifier.weight(1f)
                 .then(if (!tv && onTab) Modifier.nestedScroll(barScroll) else Modifier)
-                .padding(if (tv && miniVisible) padding else androidx.compose.foundation.layout.PaddingValues()),
+                .padding(if (tv && miniVisible) padding else if (!tv && !onTab && !fullscreen) androidx.compose.foundation.layout.PaddingValues(bottom = padding.calculateBottomPadding()) else androidx.compose.foundation.layout.PaddingValues()),
         ) {
             composable("login") {
                 LoginScreen(onLoggedIn = {
                     nav.navigate("home") { popUpTo("login") { inclusive = true } }
                 })
             }
-            composable("home") {
+            composable("home") { CompositionLocalProvider(LocalAnimScope provides this) {
                 HomeScreen(
                     onOpen = ::open,
                     onPlay = { play(it.id) },
@@ -249,9 +258,9 @@ fun AppNav() {
                         nav.navigate("login") { popUpTo(0) }
                     },
                 )
-            }
+            } }
             composable("livetv") { LiveTvScreen(onPlay = { nav.navigate("live/$it") }) }
-            composable("search") { SearchScreen(onOpen = ::open) }
+            composable("search") { CompositionLocalProvider(LocalAnimScope provides this) { SearchScreen(onOpen = ::open) } }
             composable("settings") {
                 SettingsScreen(onLogout = {
                     c.session.logout()
@@ -259,11 +268,40 @@ fun AppNav() {
                 }, onAdmin = { nav.navigate("admin") }, onDownloads = { nav.navigate("downloads") })
             }
             composable("seerr") { SeerrScreen() }
-            composable("audiobooks") { AudiobooksScreen(onOpen = { nav.navigate("audiobook/$it") }) }
-            composable("audiobook/{id}", listOf(navArgument("id") { type = NavType.StringType })) {
-                AudiobookDetailScreen(it.arguments!!.getString("id")!!, onBack = { nav.popBackStack() }, onPlayer = { nav.navigate("audioplayer") })
+            composable("audiobooks") {
+                CompositionLocalProvider(LocalAnimScope provides this) {
+                    AudiobooksScreen(onOpen = { nav.navigate("audiobook/$it") }, onSeries = { lib, id -> nav.navigate("audioseries/$lib/$id") })
+                }
             }
-            composable("audioplayer") { AudiobookPlayerScreen(onBack = { nav.popBackStack() }) }
+            composable("audiobook/{id}", listOf(navArgument("id") { type = NavType.StringType })) {
+                CompositionLocalProvider(LocalAnimScope provides this) {
+                    AudiobookDetailScreen(
+                        it.arguments!!.getString("id")!!, onBack = { nav.popBackStack() },
+                        onPlayer = { nav.navigate("audioplayer") { launchSingleTop = true } },
+                        onSeries = { lib, id -> nav.navigate("audioseries/$lib/$id") },
+                    )
+                }
+            }
+            composable(
+                "audioseries/{lib}/{id}",
+                listOf(navArgument("lib") { type = NavType.StringType }, navArgument("id") { type = NavType.StringType }),
+            ) {
+                CompositionLocalProvider(LocalAnimScope provides this) {
+                    AudiobookSeriesScreen(
+                        it.arguments!!.getString("lib")!!, it.arguments!!.getString("id")!!,
+                        onBack = { nav.popBackStack() }, onOpen = { id -> nav.navigate("audiobook/$id") },
+                    )
+                }
+            }
+            composable(
+                "audioplayer",
+                enterTransition = { fadeIn(tween(300)) + slideInVertically(tween(380)) { it / 5 } },
+                exitTransition = { fadeOut(tween(200)) },
+                popEnterTransition = { fadeIn(tween(200)) },
+                popExitTransition = { fadeOut(tween(300)) + slideOutVertically(tween(340)) { it / 3 } },
+            ) {
+                CompositionLocalProvider(LocalAnimScope provides this) { AudiobookPlayerScreen(onBack = { nav.popBackStack() }) }
+            }
             composable("admin") { AdminScreen(onBack = { nav.popBackStack() }) }
             composable("downloads") { DownloadsScreen(onPlay = { play(it) }, onBack = { nav.popBackStack() }) }
             composable(
@@ -272,11 +310,17 @@ fun AppNav() {
             ) {
                 PersonScreen(it.arguments!!.getString("id")!!, it.arguments!!.getString("name")!!, { nav.popBackStack() }, ::open)
             }
-            composable("item/{id}", listOf(navArgument("id") { type = NavType.StringType })) {
-                DetailScreen(
-                    it.arguments!!.getString("id")!!, onBack = { nav.popBackStack() },
-                    onPlay = { id, fromStart -> play(id, fromStart) },
-                )
+            composable(
+                "item/{id}", listOf(navArgument("id") { type = NavType.StringType }),
+                enterTransition = { fadeIn(tween(300)) }, exitTransition = { fadeOut(tween(200)) },
+                popEnterTransition = { fadeIn(tween(300)) }, popExitTransition = { fadeOut(tween(250)) },
+            ) {
+                CompositionLocalProvider(LocalAnimScope provides this) {
+                    DetailScreen(
+                        it.arguments!!.getString("id")!!, onBack = { nav.popBackStack() },
+                        onPlay = { id, fromStart -> play(id, fromStart) },
+                    )
+                }
             }
             composable(
                 "library/{id}/{types}/{name}",
@@ -287,11 +331,11 @@ fun AppNav() {
                 ),
             ) {
                 val a = it.arguments!!
-                LibraryScreen(
+                CompositionLocalProvider(LocalAnimScope provides this) { LibraryScreen(
                     parentId = a.getString("id")!!, title = a.getString("name")!!,
                     types = a.getString("types")!!.takeIf { t -> t != "-" },
                     onBack = { nav.popBackStack() }, onOpen = ::open,
-                )
+                ) }
             }
             composable("live/{id}", listOf(navArgument("id") { type = NavType.StringType })) {
                 PlayerScreen(it.arguments!!.getString("id")!!, false, live = true, onBack = { nav.popBackStack() })
@@ -312,6 +356,8 @@ fun AppNav() {
         }
         }
         }
+    }
+    }
     }
     androidx.compose.animation.AnimatedVisibility(
         visible = !tv && onTab && !barHidden,
