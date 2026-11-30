@@ -36,8 +36,8 @@ class AbsStore(context: Context, private val session: SessionStore) {
         get() = sp.getString(k("url"), "") ?: ""
         set(v) = sp.edit().putString(k("url"), v).apply()
     var token: String
-        get() = sp.getString(k("token"), "") ?: ""
-        set(v) = sp.edit().putString(k("token"), v).apply()
+        get() = SecretBox.get(sp, k("token"))
+        set(v) = SecretBox.put(sp, k("token"), v)
 
     val configured get() = session.userId.isNotEmpty() && url.isNotEmpty() && token.isNotEmpty()
 }
@@ -94,11 +94,10 @@ class AbsApi(private val store: AbsStore, private val deviceId: () -> String) {
 
     fun disconnect() { store.url = ""; store.token = "" }
 
-    private fun normalize(input: String): String {
-        var s = input.trim().trimEnd('/')
-        if (!s.contains("://")) s = "http://$s"
-        return s
-    }
+    private fun normalize(input: String): String = Net.normalizeServer(input)
+
+    /** Credentials for the Audiobookshelf server only (media playback and covers). */
+    fun authRules(): List<AuthRule> = listOf(AuthRule(Net.origin(store.url), "Authorization", "Bearer ${store.token}"))
 
     private suspend fun call(
         method: String, path: String, params: Map<String, String> = emptyMap(), body: JsonElement? = null,
@@ -262,7 +261,7 @@ class AbsApi(private val store: AbsStore, private val deviceId: () -> String) {
         val tracks = o["audioTracks"]?.jsonArray.orEmpty().map {
             val t = it.jsonObject
             AbsTrack(
-                store.url + str(t, "contentUrl").orEmpty().let { u -> u + (if (u.contains("?")) "&" else "?") + "token=" + store.token },
+                store.url + str(t, "contentUrl").orEmpty(),
                 num(t, "startOffset") ?: 0.0, num(t, "duration") ?: 0.0,
             )
         }
@@ -283,5 +282,5 @@ class AbsApi(private val store: AbsStore, private val deviceId: () -> String) {
         runCatching { call("POST", "/api/session/$sessionId/" + if (close) "close" else "sync", body = body) }
     }
 
-    fun coverUrl(id: String, width: Int = 400) = "${store.url}/api/items/$id/cover?width=$width&token=${store.token}"
+    fun coverUrl(id: String, width: Int = 400) = "${store.url}/api/items/$id/cover?width=$width"
 }

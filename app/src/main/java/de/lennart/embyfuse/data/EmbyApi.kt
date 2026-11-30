@@ -35,8 +35,8 @@ class SessionStore(context: Context) {
         get() = sp.getString("server", "") ?: ""
         set(v) = sp.edit().putString("server", v).apply()
     var token: String
-        get() = sp.getString("token", "") ?: ""
-        set(v) = sp.edit().putString("token", v).apply()
+        get() = SecretBox.get(sp, "token")
+        set(v) = SecretBox.put(sp, "token", v)
     var userId: String
         get() = sp.getString("userId", "") ?: ""
         set(v) = sp.edit().putString("userId", v).apply()
@@ -74,11 +74,15 @@ class EmbyApi(private val session: SessionStore) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
+        .addNetworkInterceptor(AuthInterceptor { authRules() })
         .build()
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
     val base: String get() = session.server.trimEnd('/') + "/emby"
     private val uid get() = session.userId
+
+    /** Credentials for the configured server only; used by [AuthInterceptor] for every request hop. */
+    fun authRules(): List<AuthRule> = listOf(AuthRule(Net.origin(session.server), "X-Emby-Token", session.token))
 
     private fun authHeader(): String =
         "MediaBrowser Client=\"Pethron\", Device=\"${Build.MODEL.replace("\"", "")}\", " +
@@ -128,9 +132,7 @@ class EmbyApi(private val session: SessionStore) {
     }
 
     private fun normalizeServer(input: String): String {
-        var s = input.trim().trimEnd('/')
-        if (!s.contains("://")) s = "http://$s"
-        return s.removeSuffix("/emby")
+        return Net.normalizeServer(input).removeSuffix("/emby")
     }
 
     // ---- Browse ----
@@ -230,12 +232,11 @@ class EmbyApi(private val session: SessionStore) {
 
     /** Resolves a (relative) transcoding URL returned by the server. */
     fun absoluteStream(path: String): String {
-        val full = when {
-            path.startsWith("http") -> path
+        return when {
+            path.startsWith("http://") || path.startsWith("https://") -> path
             path.startsWith("/emby/") -> session.server.trimEnd('/') + path
             else -> base + (if (path.startsWith("/")) path else "/$path")
         }
-        return if ("api_key=" in full) full else full + (if ('?' in full) "&" else "?") + "api_key=" + session.token
     }
 
     fun liveHlsUrl(channelId: String, sourceId: String, liveStreamId: String?): String = withKey(
@@ -384,8 +385,8 @@ class EmbyApi(private val session: SessionStore) {
 
     // ---- URLs ----
 
-    private fun withKey(u: HttpUrl): String =
-        u.newBuilder().addQueryParameter("api_key", session.token).build().toString()
+    // Credentials are sent as headers by [AuthInterceptor], never in the URL.
+    private fun withKey(u: HttpUrl): String = u.toString()
 
     fun streamUrl(id: String, sourceId: String): String = withKey(
         url("/Videos/$id/stream", "Static" to true, "MediaSourceId" to sourceId, "DeviceId" to session.deviceId)

@@ -67,6 +67,8 @@ import coil.compose.AsyncImage
 import de.lennart.embyfuse.AppContainer
 import de.lennart.embyfuse.container
 import de.lennart.embyfuse.data.BaseItem
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import kotlinx.coroutines.launch
 
 private class DetailData(val item: BaseItem, val seasons: List<BaseItem>)
@@ -146,6 +148,8 @@ private fun DetailContent(
         var revealed by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { kotlinx.coroutines.delay(300); revealed = true }
         val reveal by androidx.compose.animation.core.animateFloatAsState(if (revealed) 1f else 0f, androidx.compose.animation.core.tween(350), label = "reveal")
+        val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        LaunchedEffect(revealed) { if (revealed && tv) runCatching { playFocus.requestFocus() } }
         LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 32.dp), modifier = Modifier.graphicsLayer { alpha = reveal }) {
             item { Spacer(heroShape) }
             item {
@@ -172,7 +176,7 @@ TitleLogo(item, item.seriesName ?: item.name, maxHeight = 100.dp)
                         Button(
                             onClick = { if (item.type == "Series") playSeries() else onPlay(item.id, false) },
                             colors = ButtonDefaults.buttonColors(containerColor = Accent),
-                            modifier = Modifier.tvRing(),
+                            modifier = Modifier.focusRequester(playFocus).tvRing(),
                         ) {
                             Icon(Icons.Default.PlayArrow, null)
                             Text(if (item.progress > 0f) "Fortsetzen" else "Abspielen")
@@ -244,6 +248,7 @@ TitleLogo(item, item.seriesName ?: item.name, maxHeight = 100.dp)
                             FilterChip(
                                 selected = i == seasonIdx, onClick = { seasonIdx = i },
                                 label = { Text(data.seasons[i].name) },
+                                modifier = Modifier.tvFocus(),
                             )
                         }
                     }
@@ -254,12 +259,16 @@ TitleLogo(item, item.seriesName ?: item.name, maxHeight = 100.dp)
                 }
             }
         }
-        IconButton(onClick = onBack, modifier = Modifier.statusBarsPadding().padding(4.dp).tvRing()) {
+        IconButton(onClick = onBack, modifier = Modifier.statusBarsPadding().padding(4.dp).background(Color(0x99000000), androidx.compose.foundation.shape.CircleShape).tvRing().onFocusChanged {
+            if (it.isFocused) scope.launch { listState.animateScrollToItem(0) }
+        }) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück", tint = Color.White)
         }
         var menu by remember { mutableStateOf(false) }
         Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(4.dp)) {
-            IconButton(onClick = { menu = true }, modifier = Modifier.tvRing()) { Icon(Icons.Default.MoreVert, "Menü", tint = Color.White) }
+            IconButton(onClick = { menu = true }, modifier = Modifier.background(Color(0x99000000), androidx.compose.foundation.shape.CircleShape).tvRing().onFocusChanged {
+                if (it.isFocused) scope.launch { listState.animateScrollToItem(0) }
+            }) { Icon(Icons.Default.MoreVert, "Menü", tint = Color.White) }
             ItemMenu(item, menu, { menu = false })
         }
     }

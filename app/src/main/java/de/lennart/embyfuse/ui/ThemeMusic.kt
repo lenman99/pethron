@@ -24,7 +24,7 @@ fun ThemeMusic(itemId: String) {
     val c = context.container
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val player = remember(itemId) {
-        ExoPlayer.Builder(context).build().apply {
+        ExoPlayer.Builder(context).setMediaSourceFactory(c.mediaSourceFactory()).build().apply {
             volume = 0f
             repeatMode = Player.REPEAT_MODE_ONE
             setAudioAttributes(

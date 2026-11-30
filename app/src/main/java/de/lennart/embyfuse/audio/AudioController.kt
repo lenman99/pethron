@@ -6,6 +6,8 @@ import android.net.Uri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.session.MediaSession
+import de.lennart.embyfuse.container
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -38,7 +40,7 @@ class NowPlaying(
 /** Audiobook/podcast playback; the player lives in the app so it keeps going when screens change. */
 class AudioController(private val context: Context, private val abs: AbsApi, private val scope: CoroutineScope) {
     val player: ExoPlayer by lazy {
-        ExoPlayer.Builder(context).setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_NETWORK).build().apply {
+        ExoPlayer.Builder(context).setMediaSourceFactory(context.container.mediaSourceFactory()).setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_NETWORK).build().apply {
             setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true,
             )
@@ -111,11 +113,30 @@ class AudioController(private val context: Context, private val abs: AbsApi, pri
         }
     }
 
-    private fun load(itemId: String, episodeId: String?, p: AbsPlay) {
+    /** Builds the track list for a started session and publishes [now]; the caller hands the items to the player. */
+    private fun buildItems(itemId: String, episodeId: String?, p: AbsPlay): List<MediaItem> {
         val cover = abs.coverUrl(itemId, 600)
-        val meta = MediaMetadata.Builder().setTitle(p.title).setArtist(p.author).setArtworkUri(Uri.parse(cover)).build()
+        val meta = MediaMetadata.Builder().setTitle(p.title).setArtist(p.author)
+            .setArtworkUri(CoverProvider.uri(context, itemId)).build()
         now.value = NowPlaying(itemId, episodeId, p.title, p.author, cover, p.chapters, p.duration, p.sessionId, p.tracks.map { it.startOffset })
-        player.setMediaItems(p.tracks.map { MediaItem.Builder().setUri(it.url).setMediaMetadata(meta).build() })
+        lastSyncPos = p.startTime
+        return p.tracks.mapIndexed { i, t ->
+            MediaItem.Builder().setMediaId("track:$itemId:$i").setUri(t.url).setMediaMetadata(meta).build()
+        }
+    }
+
+    /** For controllers (e.g. Android Auto) that ask the session to play a browse item. */
+    suspend fun resolve(itemId: String, episodeId: String?): MediaSession.MediaItemsWithStartPosition {
+        if (now.value != null) syncNow(close = true)
+        val p = abs.startPlay(itemId, episodeId)
+        val items = buildItems(itemId, episodeId, p)
+        val offsets = p.tracks.map { it.startOffset }
+        val idx = offsets.indexOfLast { it <= p.startTime }.coerceAtLeast(0)
+        return MediaSession.MediaItemsWithStartPosition(items, idx, ((p.startTime - offsets[idx]) * 1000).toLong())
+    }
+
+    private fun load(itemId: String, episodeId: String?, p: AbsPlay) {
+        player.setMediaItems(buildItems(itemId, episodeId, p))
         player.prepare()
         lastSyncPos = p.startTime
         seekTo(p.startTime)

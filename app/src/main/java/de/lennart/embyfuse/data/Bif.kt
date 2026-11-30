@@ -37,13 +37,15 @@ class BifIndex private constructor(
             val buf = ByteArray(len)
             raf.seek(start.toLong())
             raf.readFully(buf)
-            BitmapFactory.decodeByteArray(buf, 0, len).also { if (it == null) lastError = "Frame $index nicht dekodierbar ($len B)" }
+            BitmapFactory.decodeByteArray(buf, 0, len, thumbOptions).also { if (it == null) lastError = "Frame $index nicht dekodierbar ($len B)" }
         } catch (e: Throwable) {
             lastError = "Frame $index: ${e.message}"; null
         }
     }
 
     fun close() = runCatching { raf.close() }
+
+    private val thumbOptions = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
 
     companion object {
         private val MAGIC = byteArrayOf(0x89.toByte(), 0x42, 0x49, 0x46, 0x0D, 0x0A, 0x1A, 0x0A)

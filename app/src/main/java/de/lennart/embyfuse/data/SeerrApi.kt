@@ -33,11 +33,11 @@ class SeerrStore(context: Context, private val session: SessionStore) {
         get() = sp.getString(k("url"), "") ?: ""
         set(v) = sp.edit().putString(k("url"), v).apply()
     var apiKey: String
-        get() = sp.getString(k("key"), "") ?: ""
-        set(v) = sp.edit().putString(k("key"), v).apply()
+        get() = SecretBox.get(sp, k("key"))
+        set(v) = SecretBox.put(sp, k("key"), v)
     var cookie: String
-        get() = sp.getString(k("cookie"), "") ?: ""
-        set(v) = sp.edit().putString(k("cookie"), v).apply()
+        get() = SecretBox.get(sp, k("cookie"))
+        set(v) = SecretBox.put(sp, k("cookie"), v)
 
     val configured get() = session.userId.isNotEmpty() && url.isNotEmpty() && (apiKey.isNotEmpty() || cookie.isNotEmpty())
 
@@ -77,6 +77,7 @@ class SeerrApi(private val store: SeerrStore) {
             val next = r.header("Location")?.let { req.url.resolve(it) }
             r.close()
             if (next == null || next.host != req.url.host) throw IOException("Ungültige Weiterleitung")
+            if (req.url.isHttps && !next.isHttps) throw IOException("Weiterleitung auf unverschlüsseltes http:// abgelehnt")
             req = req.newBuilder().url(next).build()
         }
         throw IOException("Zu viele Weiterleitungen")
@@ -90,9 +91,7 @@ class SeerrApi(private val store: SeerrStore) {
     fun disconnect() = store.clear()
 
     private fun normalize(input: String): String {
-        var s = input.trim().trimEnd('/')
-        if (!s.contains("://")) s = "http://$s"
-        return s.removeSuffix("/api/v1")
+        return Net.normalizeServer(input).removeSuffix("/api/v1")
     }
 
     private fun auth(b: Request.Builder, key: String, cookie: String): Request.Builder = b.apply {

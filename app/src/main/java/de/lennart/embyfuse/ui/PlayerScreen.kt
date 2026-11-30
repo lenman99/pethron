@@ -72,7 +72,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.border
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -155,6 +157,7 @@ private suspend fun loadBif(context: Context, c: AppContainer, id: String, sourc
     if (file.exists()) BifIndex.open(file)?.let { return@withContext BifResult(it, null) }
     val tmp = File(dir, "$id.part")
     val errors = mutableListOf<String>()
+    var invalid = 0
     try {
         for (w in listOf<Int?>(null, 320, 240, 480, 640, 160, 400, 200)) {
             val err = runCatching { c.api.download(c.api.bifUrl(id, w, sourceId), tmp) { _, _ -> } }.exceptionOrNull()
@@ -166,6 +169,7 @@ private suspend fun loadBif(context: Context, c: AppContainer, id: String, sourc
                 BifIndex.open(file)?.let { return@withContext BifResult(it, null) }
             }
             errors += "${w ?: "-"}: ungültige BIF (${tmp.length()} B)"
+            if (++invalid >= 2) break // downloads succeeded but content is unusable; more full downloads won't help
         }
         android.util.Log.w("EmbyFuse", "BIF failed for $id: $errors")
         BifResult(null, errors.take(3).joinToString(" | "))
@@ -277,7 +281,8 @@ fun PlayerScreen(itemId: String, fromStart: Boolean, live: Boolean = false, onSw
 private fun PlayerContent(p: Prepared, c: AppContainer, onSwitch: (String) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val exo = remember {
-        ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true)).build().apply {
+        ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+            .setMediaSourceFactory(c.mediaSourceFactory()).build().apply {
             trackSelectionParameters = trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
             setMediaItem(p.media, p.startMs)
@@ -423,6 +428,8 @@ private fun PlayerContent(p: Prepared, c: AppContainer, onSwitch: (String) -> Un
 
     val rootFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
+    val seekFocus = remember { FocusRequester() }
+    var seekFocused by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { rootFocus.requestFocus() }
     // Controls shown -> focus the play button so the D-pad works on them.
     LaunchedEffect(controls) { if (controls) runCatching { playFocus.requestFocus() } else runCatching { rootFocus.requestFocus() } }
@@ -557,7 +564,12 @@ private fun PlayerContent(p: Prepared, c: AppContainer, onSwitch: (String) -> Un
                     IconButton(onClick = { showTracks = true }) { Icon(Icons.Default.Subtitles, "Audio und Untertitel", tint = Color.White) }
                 }
                 Row(
-                    Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(32.dp),
+                    Modifier.align(Alignment.Center).onPreviewKeyEvent { e ->
+                        if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown && !p.live) {
+                            touch++; runCatching { seekFocus.requestFocus() }; true
+                        } else false
+                    },
+                    horizontalArrangement = Arrangement.spacedBy(32.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     neighbours.first?.let { prev ->
@@ -599,7 +611,14 @@ private fun PlayerContent(p: Prepared, c: AppContainer, onSwitch: (String) -> Un
                             dragging = null
                         },
                         colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent),
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp).onPreviewKeyEvent { e ->
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                            .focusRequester(seekFocus).onFocusChanged { seekFocused = it.isFocused }
+                            .border(2.dp, if (seekFocused) Accent else Color.Transparent, androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+                            .onPreviewKeyEvent { e ->
+                            if (e.key == Key.DirectionUp) {
+                                if (e.type == KeyEventType.KeyDown) { touch++; runCatching { playFocus.requestFocus() } }
+                                return@onPreviewKeyEvent true
+                            }
                             // D-pad seeking; holding the key accelerates.
                             val dir = when (e.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0 }
                             if (dir == 0) return@onPreviewKeyEvent false

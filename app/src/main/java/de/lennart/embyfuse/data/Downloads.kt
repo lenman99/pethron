@@ -62,14 +62,15 @@ class DownloadCenter(private val context: Context) {
         entry(id)?.takeIf { it.done }?.let { File(it.file) }?.takeIf { it.exists() }
 
     fun enqueue(item: BaseItem, source: MediaSource, imageUrl: String?) {
-        val ext = source.container?.substringBefore(',')?.ifBlank { null } ?: "mkv"
+        val ext = Net.safeExtension(source.container?.substringBefore(','))
         val dir = File(context.filesDir, "downloads").apply { mkdirs() }
+        val target = Net.requireInside(dir, File(dir, "${Net.safeFileName(item.id, item.id.hashCode().toUInt().toString())}.$ext"))
         val subtitle = if (item.type == "Episode")
             listOfNotNull(item.seriesName, item.episodeLabel).joinToString(" · ") else item.year?.toString()
         update { list ->
             list.filter { it.id != item.id } + DownloadEntry(
                 id = item.id, name = item.name, subtitle = subtitle, imageUrl = imageUrl,
-                sourceId = source.id, file = File(dir, "${item.id}.$ext").absolutePath,
+                sourceId = source.id, file = target.absolutePath,
             )
         }
         val req = OneTimeWorkRequestBuilder<DownloadWorker>()

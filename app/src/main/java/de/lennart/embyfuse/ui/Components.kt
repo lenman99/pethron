@@ -353,8 +353,8 @@ fun Modifier.tvRing(shape: Shape = androidx.compose.foundation.shape.CircleShape
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 val TvBringIntoViewSpec = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-        val target = containerSize * 0.3f
-        // Already fully visible and past the pivot -> don't move; otherwise snap to the pivot.
-        return offset - target
+        // Already fully visible -> don't move (avoids jitter while moving within a row).
+        if (offset >= 0f && offset + size <= containerSize) return 0f
+        return offset - containerSize * 0.3f
     }
 }
