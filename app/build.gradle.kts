@@ -13,8 +13,16 @@ android {
         applicationId = "de.lennart.embyfuse"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 35
+        versionName = "0.35.0"
+    }
+
+    // Output file: Pethron-<versionName>-<buildType>.apk
+    applicationVariants.all {
+        outputs.all {
+            (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl).outputFileName =
+                "Pethron-${versionName}-${buildType.name}.apk"
+        }
     }
 
     buildTypes {

@@ -390,15 +390,7 @@ private fun PlayerContent(p: Prepared, c: AppContainer, onSwitch: (String) -> Un
             .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0)).build()
     }
 
-    // Direct play that never gets ready (e.g. 4K the device can't decode) or with no decodable video -> transcode on the server.
-    LaunchedEffect(hlsMode) {
-        if (hlsMode || p.live || p.offline || p.hlsFor == null) return@LaunchedEffect
-        kotlinx.coroutines.delay(20_000)
-        if (exo.playbackState != Player.STATE_READY) {
-            notice = "Wiedergabe startet nicht – Server-Transcoding aktiv"
-            switchHls(p.initialAudio, if (burn) subSel else null)
-        }
-    }
+    // No decodable video -> transcode on the server.
     LaunchedEffect(tracks) {
         val video = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
         if (!hlsMode && !p.live && !p.offline && p.hlsFor != null && video.isNotEmpty() && video.none { it.isTrackSupported(0) }) {

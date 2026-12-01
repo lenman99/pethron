@@ -20,7 +20,7 @@ Eine App für Handy/Tablet und Fire TV/Android TV. Die Oberfläche passt sich au
 
 ### Emby
 - Login per Server-URL, Benutzer und Passwort
-- Bibliotheks-Grid mit Sortierung und Nachladen, Suche, Personen mit Filmografie
+- Bibliotheks-Grid mit Sortierung und Nachladen, Suche mit Verlauf (zuletzt angeklickte Titel, lokal gespeichert, löschbar), Personen mit Filmografie
 - Detailseiten für Filme, Serien, Staffeln und Episoden (Episoden zeigen ihr eigenes Bild, Staffelwechsel, Besetzung, Versionsauswahl)
 - Gesehen-Markierung, Von-vorn-Abspielen, Themenmusik auf Detailseiten (abschaltbar)
 - Live TV mit Kanalliste, Favoriten und Programminfos
@@ -30,7 +30,7 @@ Eine App für Handy/Tablet und Fire TV/Android TV. Die Oberfläche passt sich au
 
 ### Player
 - Direct Play (Datei direkt, mit Containerendung in der Stream-URL), Fallback auf Server-Transcoding (HLS)
-- Automatischer Wechsel auf Transcoding bei Fehler, nicht unterstütztem Ton oder Video oder wenn die Wiedergabe nach 20 s nicht startet
+- Automatischer Wechsel auf Transcoding bei Fehler sowie bei nicht unterstütztem Ton oder Video (kein Zeitlimit: langsam startendes Direct Play wird nicht abgebrochen)
 - Button „Probleme bei Video oder Ton?“ startet das Transcoding von Hand
 - Audio- und Untertitelspuren (auch externe), gebrannte Untertitel über den Server, Wiedergabegeschwindigkeit
 - „Intro überspringen“, wenn der Server Intro-Marker (Kapitel `IntroStart`/`IntroEnd`) liefert
@@ -79,7 +79,14 @@ app/src/main/java/de/lennart/embyfuse/
 ```
 ./gradlew :app:assembleDebug
 ```
-APK: `app/build/outputs/apk/debug/app-debug.apk`. Benötigt Android SDK 35 (`local.properties` mit `sdk.dir`).
+APK: `app/build/outputs/apk/debug/Pethron-<Version>-debug.apk`. Benötigt Android SDK 35 (`local.properties` mit `sdk.dir`).
+
+## Release auf GitHub
+1. `versionName` in `app/build.gradle.kts` erhöhen und die APK bauen (`./gradlew :app:assembleDebug`).
+2. Auf GitHub: *Releases* → *Draft a new release*, Tag anlegen (z. B. `v0.35.0`), die APK unter „Attach binaries“ hochladen und veröffentlichen.
+3. Per CLI: `gh release create v0.35.0 app/build/outputs/apk/debug/Pethron-<Version>-debug.apk --title "Pethron 0.35.0" --notes "..."`
+
+Die Debug-APK ist mit dem Debug-Schlüssel signiert und lässt sich per Sideload installieren (Fire TV z. B. mit Downloader oder `adb install`).
 
 ## Hinweise zu 4K und Transcoding
 - 4K läuft am besten per Direct Play. Das Gerät dekodiert HEVC selbst, der Server muss nichts umrechnen

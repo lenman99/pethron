@@ -30,6 +30,7 @@ import java.util.concurrent.TimeUnit
 
 class SessionStore(context: Context) {
     private val sp = context.getSharedPreferences("session", Context.MODE_PRIVATE)
+    val appVersion: String = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "0"
 
     var server: String
         get() = sp.getString("server", "") ?: ""
@@ -86,7 +87,7 @@ class EmbyApi(private val session: SessionStore) {
 
     private fun authHeader(): String =
         "MediaBrowser Client=\"Pethron\", Device=\"${Build.MODEL.replace("\"", "")}\", " +
-            "DeviceId=\"${session.deviceId}\", Version=\"1.0\""
+            "DeviceId=\"${session.deviceId}\", Version=\"${session.appVersion}\""
 
     private fun url(path: String, vararg params: Pair<String, Any?>): HttpUrl {
         val b = (base + path).toHttpUrl().newBuilder()

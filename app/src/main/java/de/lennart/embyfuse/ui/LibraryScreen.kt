@@ -76,6 +76,8 @@ fun LibraryScreen(
             total = res.total
             items.addAll(res.items)
             if (res.items.isEmpty()) total = items.size
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message
             total = items.size
