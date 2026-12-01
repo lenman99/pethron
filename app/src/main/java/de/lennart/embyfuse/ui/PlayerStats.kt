@@ -72,6 +72,8 @@ fun PlaybackStats(exo: ExoPlayer, method: String, modifier: Modifier = Modifier)
     val a = exo.audioFormat
     val lines = buildList {
         add("Methode: $method")
+        add("Status: ${when (exo.playbackState) { 1 -> "IDLE"; 2 -> "BUFFERING"; 3 -> "READY"; else -> "ENDED" }}" +
+            (exo.playerError?.let { " – ${it.errorCodeName}" } ?: ""))
         if (v != null) {
             add(
                 "Video: ${v.sampleMimeType?.substringAfter('/')?.uppercase().orEmpty()} ${v.width}×${v.height}" +

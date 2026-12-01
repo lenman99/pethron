@@ -154,8 +154,9 @@ private fun SeerrCard(item: SeerrItem, onClick: () -> Unit) {
             AsyncImage(item.posterUrl, item.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             item.statusLabel?.let {
                 Text(
-                    it, fontSize = 10.sp, color = Color.Black,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(Accent)
+                    it, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                    color = if (item.status == 4) Color.Black else Color.White,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(Color(item.statusColor))
                         .padding(horizontal = 7.dp, vertical = 2.dp),
                 )
             }
@@ -185,7 +186,7 @@ private fun DetailDialog(item: SeerrItem, c: AppContainer, onClose: () -> Unit, 
                     is Load.Err -> Text("Fehler: ${st.error.message}")
                     is Load.Ok -> {
                         val d = st.value
-                        d.item.statusLabel?.let { Text(it, color = Accent, fontWeight = FontWeight.Bold) }
+                        d.item.statusLabel?.let { Text(it, color = Color(d.item.statusColor), fontWeight = FontWeight.Bold) }
                         d.item.overview?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
                         if (item.type == "tv" && d.seasons.isNotEmpty()) {
                             Text("Staffeln", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))

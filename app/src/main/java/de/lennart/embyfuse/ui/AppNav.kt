@@ -157,6 +157,15 @@ fun AppNav() {
     }
     val drawer = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
     val drawerScope = androidx.compose.runtime.rememberCoroutineScope()
+    // A tab that is already in the back stack (e.g. Start below an opened movie) is returned to by popping the pages above it.
+    fun goTab(r: String) {
+        if (nav.popBackStack(r, inclusive = false)) return
+        nav.navigate(r) {
+            popUpTo("home") { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
     fun go(r: String) {
         drawerScope.launch { drawer.close() }
         nav.navigate(r) { launchSingleTop = true }
@@ -188,13 +197,7 @@ fun AppNav() {
                 visibleTabs.forEach { t ->
                     NavigationBarItem(
                         selected = route == t.route,
-                        onClick = {
-                            nav.navigate(t.route) {
-                                popUpTo("home") { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        onClick = { goTab(t.route) },
                         icon = { Icon(t.icon, t.label) },
                         label = { Text(t.label, maxLines = 1, softWrap = false, fontSize = 11.sp) },
                         colors = NavigationBarItemDefaults.colors(
@@ -215,13 +218,7 @@ fun AppNav() {
             visibleTabs.forEach { t ->
                 NavigationRailItem(
                     selected = route == t.route,
-                    onClick = {
-                        nav.navigate(t.route) {
-                            popUpTo("home") { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
+                    onClick = { goTab(t.route) },
                     icon = { Icon(t.icon, t.label) },
                     label = { Text(t.label) },
                     colors = NavigationRailItemDefaults.colors(selectedIconColor = Color.Black, indicatorColor = Accent),

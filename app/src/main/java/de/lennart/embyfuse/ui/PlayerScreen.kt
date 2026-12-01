@@ -84,6 +84,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -209,7 +210,7 @@ private suspend fun prepare(c: AppContainer, id: String, fromStart: Boolean, liv
             .build()
     }
     val media = MediaItem.Builder()
-        .setUri(c.api.streamUrl(id, source.id)).setMediaId(id)
+        .setUri(c.api.streamUrl(id, source.id, source.container)).setMediaId(id)
         .setSubtitleConfigurations(subs).setMediaMetadata(metadata(item)).build()
     val hlsFor = { audio: Int?, burn: Int? ->
         MediaItem.Builder()
@@ -389,6 +390,22 @@ private fun PlayerContent(p: Prepared, c: AppContainer, onSwitch: (String) -> Un
             .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0)).build()
     }
 
+    // Direct play that never gets ready (e.g. 4K the device can't decode) or with no decodable video -> transcode on the server.
+    LaunchedEffect(hlsMode) {
+        if (hlsMode || p.live || p.offline || p.hlsFor == null) return@LaunchedEffect
+        kotlinx.coroutines.delay(20_000)
+        if (exo.playbackState != Player.STATE_READY) {
+            notice = "Wiedergabe startet nicht – Server-Transcoding aktiv"
+            switchHls(p.initialAudio, if (burn) subSel else null)
+        }
+    }
+    LaunchedEffect(tracks) {
+        val video = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+        if (!hlsMode && !p.live && !p.offline && p.hlsFor != null && video.isNotEmpty() && video.none { it.isTrackSupported(0) }) {
+            notice = "Videoformat wird nicht unterstützt – Server-Transcoding aktiv"
+            switchHls(p.initialAudio, if (burn) subSel else null)
+        }
+    }
     // Audio codec not supported by the device (e.g. DTS/TrueHD) -> would be silent, so let the server transcode.
     LaunchedEffect(tracks) {
         val audio = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
@@ -435,6 +452,12 @@ private fun PlayerContent(p: Prepared, c: AppContainer, onSwitch: (String) -> Un
     LaunchedEffect(controls) { if (controls) runCatching { playFocus.requestFocus() } else runCatching { rootFocus.requestFocus() } }
     BackHandler(enabled = controls) { controls = false }
 
+    // Emby stores intro markers as chapters of type IntroStart / IntroEnd.
+    val introStart = remember(p.item) { p.item.chapters.firstOrNull { it.markerType == "IntroStart" }?.startTicks?.div(10_000L) }
+    val introEnd = remember(p.item) { p.item.chapters.firstOrNull { it.markerType == "IntroEnd" }?.startTicks?.div(10_000L) }
+    val introVisible = !p.live && introStart != null && introEnd != null && introEnd > introStart && pos >= introStart - 500 && pos < introEnd - 1000
+    fun skipIntro() { introEnd?.let { exo.seekTo(it); touch++ } }
+
     fun seekBy(ms: Long) {
         val max = if (exo.duration > 0) exo.duration else Long.MAX_VALUE
         exo.seekTo((exo.currentPosition + ms).coerceIn(0L, max))
@@ -444,6 +467,7 @@ private fun PlayerContent(p: Prepared, c: AppContainer, onSwitch: (String) -> Un
         Modifier.fillMaxSize().focusRequester(rootFocus).focusable().onPreviewKeyEvent { e ->
             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             touch++
+            if (introVisible && !controls && (e.key == Key.DirectionCenter || e.key == Key.Enter)) { skipIntro(); return@onPreviewKeyEvent true }
             when (e.key) {
                 Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause -> {
                     if (exo.isPlaying) exo.pause() else exo.play(); controls = true; true
@@ -532,6 +556,13 @@ private fun PlayerContent(p: Prepared, c: AppContainer, onSwitch: (String) -> Un
             }
         }
 
+        if (introVisible) Box(
+            Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = if (controls) 110.dp else 40.dp)
+                .tvFocus(RoundedCornerShape(8.dp), inset = 2.dp)
+                .clip(RoundedCornerShape(8.dp)).background(Color(0xDD202020))
+                .clickable { skipIntro() }.padding(horizontal = 20.dp, vertical = 12.dp),
+        ) { Text("Intro überspringen", color = Color.White, fontWeight = FontWeight.Bold) }
+
         if (showStats) PlaybackStats(
             exo,
             when {
@@ -557,6 +588,10 @@ private fun PlayerContent(p: Prepared, c: AppContainer, onSwitch: (String) -> Un
                             maxLines = 1, color = Color(0xFFCCCCCC),
                         )
                     }
+                    if (!hlsMode && !p.live && p.hlsFor != null) TextButton(onClick = {
+                        notice = "Server-Transcoding gestartet"
+                        switchHls(p.initialAudio, if (burn) subSel else null); touch++
+                    }) { Text("Probleme bei Video oder Ton?", color = Color.White, fontSize = 13.sp) }
                     if (cast.isNotEmpty()) IconButton(onClick = { showCast = true }) { Icon(Icons.Default.People, "Besetzung", tint = Color.White) }
                     IconButton(onClick = { showStats = !showStats; touch++ }) {
                         Icon(Icons.Default.Info, "Statistiken", tint = if (showStats) Accent else Color.White)

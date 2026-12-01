@@ -50,6 +50,7 @@ data class Chapter(
     @SerialName("StartPositionTicks") val startTicks: Long = 0,
     @SerialName("Name") val name: String? = null,
     @SerialName("ImageTag") val imageTag: String? = null,
+    @SerialName("MarkerType") val markerType: String? = null,
 )
 
 @Serializable

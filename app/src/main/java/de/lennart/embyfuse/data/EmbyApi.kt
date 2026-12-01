@@ -388,8 +388,9 @@ class EmbyApi(private val session: SessionStore) {
     // Credentials are sent as headers by [AuthInterceptor], never in the URL.
     private fun withKey(u: HttpUrl): String = u.toString()
 
-    fun streamUrl(id: String, sourceId: String): String = withKey(
-        url("/Videos/$id/stream", "Static" to true, "MediaSourceId" to sourceId, "DeviceId" to session.deviceId)
+    /** The container extension (like the official Emby apps send) helps the player pick the right extractor. */
+    fun streamUrl(id: String, sourceId: String, container: String? = null): String = withKey(
+        url("/Videos/$id/stream" + (container?.substringBefore(',')?.takeIf { it.matches(Regex("[A-Za-z0-9]{2,5}")) }?.let { ".${it.lowercase()}" } ?: ""), "Static" to true, "MediaSourceId" to sourceId, "DeviceId" to session.deviceId)
     )
 
     fun hlsUrl(

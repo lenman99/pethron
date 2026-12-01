@@ -56,6 +56,8 @@ data class SeerrItem(
     val statusLabel: String? get() = when (status) {
         2 -> "Angefragt"; 3 -> "In Bearbeitung"; 4 -> "Teilweise verfügbar"; 5 -> "Verfügbar"; else -> null
     }
+    /** Badge colour: requested/processing purple, partially available yellow, available green. */
+    val statusColor: Long get() = when (status) { 4 -> 0xFFFFC107; 5 -> 0xFF43A047; else -> 0xFF8E5CF6 }
     val posterUrl: String? get() = posterPath?.let { "https://image.tmdb.org/t/p/w342$it" }
 }
 
