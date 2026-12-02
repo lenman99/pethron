@@ -1,7 +1,7 @@
 # Pethron
 
 Moderner Emby-Client für Android und Fire TV im Stil von Infuse
-(Kotlin, Jetpack Compose, Media3/ExoPlayer). Paket: `de.lennart.embyfuse`.
+(Kotlin, Jetpack Compose, Media3/ExoPlayer). Paket: `de.pethron`.
 Bindet zusätzlich Seerr (Anfragen) und Audiobookshelf (Hörbücher) ein.
 
 Eine App für Handy/Tablet und Fire TV/Android TV. Die Oberfläche passt sich automatisch an das Gerät an.
@@ -38,6 +38,9 @@ Eine App für Handy/Tablet und Fire TV/Android TV. Die Oberfläche passt sich au
 - Resume und Fortschritts-Sync zum Server
 - Statistik-Overlay: Methode, Status, Codec, Bitrate, Decoder, Puffer, Netzwerk, verworfene Frames
 
+### Updates
+- Prüft beim Start auf neue GitHub-Releases (`lenman99/pethron`, Repo muss öffentlich sein), zeigt eine Benachrichtigung und lädt und installiert die APK (automatisch oder nach Rückfrage). Handy und TV; das System kann eine Bestätigung verlangen, und „Installation aus dieser Quelle“ muss erlaubt sein
+
 ### Offline
 - Downloads über WorkManager mit Offline-Wiedergabe
 
@@ -66,7 +69,7 @@ Eine App für Handy/Tablet und Fire TV/Android TV. Die Oberfläche passt sich au
 
 ## Projektstruktur
 ```
-app/src/main/java/de/lennart/embyfuse/
+app/src/main/java/de/pethron/
   EmbyApp.kt, MainActivity.kt   Einstieg (Container, Splash)
   data/    EmbyApi, SeerrApi, AbsApi, Net (Netzwerk, Verschlüsselung), Downloads, Bif, Models
   audio/   AudioService, AudioController, CoverProvider (Hörbuch-Wiedergabe, Android Auto)

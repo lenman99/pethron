@@ -2,6 +2,18 @@
 
 Die Versionen 0.1.0 bis 0.34.0 wurden nachträglich anhand von Änderungszeit und Chatverlauf zugeordnet und sind daher nur ungefähr.
 
+## 0.38.0
+- Paket-ID von `de.lennart.embyfuse` auf `de.pethron` geändert (neue App: alte Version vorher deinstallieren, Anmeldung neu)
+
+## 0.37.0
+- Updates fragen immer nach (Berechtigung für stille Updates entfernt, Auto-Installation standardmäßig aus), damit Play Protect nicht warnt
+
+## 0.36.0
+- Update-Funktion: sucht beim Start nach neuen GitHub-Releases, benachrichtigt, lädt die APK und installiert sie (automatisch oder nach Rückfrage, Handy und TV); Schalter und Suche in den Einstellungen
+- Der Pethron-Schriftzug fliegt nach der Startanimation nach oben links, die Statusleiste sitzt in der Mitte und öffnet die Einstellungen
+- Seerr: „Angefragt“ (lila) und „In Bearbeitung“ (blau) werden unterschieden, auch in der Anfragenliste als farbige Blasen
+- Android Auto: kein Öffnen der Handy-App mehr beim Tippen auf den Player
+
 ## 0.35.0
 - Versionierung auf 0.x umgestellt; die APK heißt jetzt `Pethron-<Version>-debug.apk`
 - Die App meldet ihre echte Version an Emby

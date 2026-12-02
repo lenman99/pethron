@@ -6,15 +6,15 @@ plugins {
 }
 
 android {
-    namespace = "de.lennart.embyfuse"
+    namespace = "de.pethron"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "de.lennart.embyfuse"
+        applicationId = "de.pethron"
         minSdk = 26
         targetSdk = 35
-        versionCode = 35
-        versionName = "0.35.0"
+        versionCode = 38
+        versionName = "0.38.0"
     }
 
     // Output file: Pethron-<versionName>-<buildType>.apk
