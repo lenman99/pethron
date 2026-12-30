@@ -81,6 +81,18 @@ fun SettingsScreen(onLogout: () -> Unit, onAdmin: () -> Unit, onDownloads: () ->
             OutlinedButton(onClick = { context.container.seerr.disconnect(); context.container.seerrOn.value = false }) { Text("Trennen") }
         } else SeerrConnect(context.container, onDone = {})
         ExtrasSettings()
+        SectionTitle("Android Auto")
+        var aaLog by remember { mutableStateOf<String?>(null) }
+        OutlinedButton(onClick = { aaLog = de.pethron.audio.AaLog.read(context).ifBlank { "Noch keine Anfragen von Android Auto." } }, modifier = Modifier.padding(horizontal = 16.dp)) { Text("Protokoll anzeigen") }
+        aaLog?.let { text ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { aaLog = null },
+                title = { Text("Android-Auto-Protokoll") },
+                text = { Text(text, fontSize = 11.sp, modifier = Modifier.verticalScroll(rememberScrollState())) },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = { aaLog = null }) { Text("Schließen") } },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { de.pethron.audio.AaLog.clear(context); aaLog = null }) { Text("Leeren") } },
+            )
+        }
         Text(
             "Angemeldet als ${context.container.session.userName}",
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,

@@ -187,6 +187,10 @@ private fun DetailDialog(item: SeerrItem, c: AppContainer, onClose: () -> Unit, 
                     is Load.Ok -> {
                         val d = st.value
                         d.item.statusLabel?.let { Text(it, color = Color(d.item.statusColor), fontWeight = FontWeight.Bold) }
+                        if (d.requestedBy.isNotEmpty()) Text(
+                            "Angefragt von " + d.requestedBy.joinToString(", "), fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         d.item.overview?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
                         if (item.type == "tv" && d.seasons.isNotEmpty()) {
                             Text("Staffeln", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
@@ -245,7 +249,7 @@ private fun RequestsList(c: AppContainer, retry: Int, onChanged: () -> Unit) {
             reqs.map { r ->
                 async {
                     val item = runCatching { c.seerr.details(r.type, r.tmdbId).item }.getOrNull()
-                    SeerrRequest(r.id, r.status, r.type, r.tmdbId, r.user, item)
+                    SeerrRequest(r.id, r.status, r.type, r.tmdbId, r.user, item, r.mediaStatus)
                 }
             }.map { it.await() }
         }
@@ -266,7 +270,7 @@ private fun RequestsList(c: AppContainer, retry: Int, onChanged: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     r.statusLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                                    color = if (r.item?.status == 4 && r.status == 2) Color.Black else Color.White,
+                                    color = if (r.mediaStatus == 4 && r.status != 3) Color.Black else Color.White,
                                     modifier = Modifier.clip(CircleShape).background(Color(r.statusColor)).padding(horizontal = 8.dp, vertical = 2.dp),
                                 )
                                 Text(

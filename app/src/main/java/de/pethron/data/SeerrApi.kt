@@ -54,19 +54,28 @@ data class SeerrItem(
     val status: Int, // media status: 1 unknown, 2 pending, 3 processing, 4 partially available, 5 available
 ) {
     val statusLabel: String? get() = when (status) {
-        2 -> "Angefragt"; 3 -> "In Bearbeitung"; 4 -> "Teilweise verfügbar"; 5 -> "Verfügbar"; else -> null
+        2, 3 -> "Angefragt"; 4 -> "Teilweise verfügbar"; 5 -> "Verfügbar"; else -> null
     }
-    /** Badge colour: requested purple, processing blue, partially available yellow, available green. */
-    val statusColor: Long get() = when (status) { 3 -> 0xFF2196F3; 4 -> 0xFFFFC107; 5 -> 0xFF43A047; else -> 0xFF8E5CF6 }
+    /** Badge colour: requested red, partially available yellow, available green. */
+    val statusColor: Long get() = when (status) { 4 -> 0xFFFFC107; 5 -> 0xFF43A047; else -> 0xFFE53935 }
     val posterUrl: String? get() = posterPath?.let { "https://image.tmdb.org/t/p/w342$it" }
 }
 
-class SeerrRequest(val id: Int, val status: Int, val type: String, val tmdbId: Int, val user: String, val item: SeerrItem?) {
-    val statusLabel get() = when (status) { 1 -> "Angefragt"; 2 -> if ((item?.status ?: 0) >= 4) item?.statusLabel ?: "" else "In Bearbeitung"; 3 -> "Abgelehnt"; else -> "Unbekannt" }
-    val statusColor: Long get() = when (status) {
-        1 -> 0xFF8E5CF6; 3 -> 0xFFE53935
-        2 -> when (item?.status) { 4 -> 0xFFFFC107; 5 -> 0xFF43A047; else -> 0xFF2196F3 }
-        else -> 0xFF888888
+class SeerrRequest(
+    val id: Int, val status: Int, val type: String, val tmdbId: Int, val user: String, val item: SeerrItem?,
+    val mediaStatus: Int = 1, // media status from the request: 4 partial, 5 available
+) {
+    val statusLabel get() = when {
+        status == 3 -> "Abgelehnt"
+        mediaStatus == 5 -> "Verfügbar"
+        mediaStatus == 4 -> "Teilweise verfügbar"
+        else -> "Angefragt"
+    }
+    val statusColor: Long get() = when {
+        status == 3 -> 0xFF888888
+        mediaStatus == 5 -> 0xFF43A047
+        mediaStatus == 4 -> 0xFFFFC107
+        else -> 0xFFE53935
     }
 }
 
@@ -192,7 +201,12 @@ class SeerrApi(private val store: SeerrStore) {
         results(call("GET", "/search", mapOf("query" to query, "page" to "1")))
 
     class Season(val number: Int, val name: String, val episodes: Int, val status: Int)
-    class Details(val item: SeerrItem, val seasons: List<Season>)
+    class Details(val item: SeerrItem, val seasons: List<Season>, val requestedBy: List<String> = emptyList())
+
+    private fun userName(u: JsonObject?): String? =
+        listOf("displayName", "jellyfinUsername", "username", "email").firstNotNullOfOrNull {
+            (u?.get(it) as? JsonPrimitive)?.takeIf { p -> p !is JsonNull }?.contentOrNull?.takeIf { n -> n.isNotBlank() }
+        }
 
     suspend fun details(type: String, id: Int): Details {
         val o = call("GET", "/$type/$id").jsonObject
@@ -211,7 +225,9 @@ class SeerrApi(private val store: SeerrStore) {
                 (so["episodeCount"] as? JsonPrimitive)?.intOrNull ?: 0, statuses[n] ?: 1,
             )
         }.orEmpty()
-        return Details(item, seasons)
+        val by = ((o["mediaInfo"] as? JsonObject)?.get("requests") as? JsonArray).orEmpty()
+            .mapNotNull { userName((it as? JsonObject)?.get("requestedBy") as? JsonObject) }.distinct()
+        return Details(item, seasons, by)
     }
 
     suspend fun request(type: String, id: Int, seasons: List<Int>?) {
@@ -232,7 +248,8 @@ class SeerrApi(private val store: SeerrStore) {
             val tmdb = (media?.get("tmdbId") as? JsonPrimitive)?.intOrNull ?: 0
             SeerrRequest(
                 (o["id"] as? JsonPrimitive)?.intOrNull ?: 0, (o["status"] as? JsonPrimitive)?.intOrNull ?: 1, type, tmdb,
-                ((o["requestedBy"] as? JsonObject)?.get("displayName") as? JsonPrimitive)?.contentOrNull.orEmpty(), null,
+                userName(o["requestedBy"] as? JsonObject).orEmpty(), null,
+                (media?.get("status") as? JsonPrimitive)?.intOrNull ?: 1,
             )
         }
     }

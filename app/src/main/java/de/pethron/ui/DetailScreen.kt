@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package de.pethron.ui
 
 import androidx.compose.foundation.background
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -199,7 +202,7 @@ TitleLogo(item, item.seriesName ?: item.name, maxHeight = 100.dp)
                     }
                     if (item.mediaSources.size > 1 && item.type != "Series") {
                         Text("Version", Modifier.padding(top = 12.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyRow(modifier = androidx.compose.ui.Modifier.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(item.mediaSources, key = { it.id }) { src ->
                                 FilterChip(
                                     selected = src.id == selSource?.id,
@@ -232,7 +235,7 @@ TitleLogo(item, item.seriesName ?: item.name, maxHeight = 100.dp)
                 item {
                     Column(Modifier.padding(top = 16.dp)) {
                         SectionTitle("Besetzung & Crew")
-                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LazyRow(modifier = androidx.compose.ui.Modifier.focusRestorer(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(cast, key = { it.id }) { p -> PersonCard(p, c) { actions?.person?.invoke(p.id, p.name) } }
                         }
                     }

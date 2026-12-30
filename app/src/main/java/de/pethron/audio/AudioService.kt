@@ -20,6 +20,7 @@ import com.google.common.util.concurrent.MoreExecutors
 import com.google.common.util.concurrent.SettableFuture
 import de.pethron.container
 import de.pethron.data.AbsItem
+import de.pethron.data.AbsLibrary
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 
@@ -33,6 +34,7 @@ class AudioService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
+        AaLog.add(this, "Dienst erstellt")
         // No session activity on purpose: Android Auto would open the phone app instead of its own player screen.
         // Artwork is fetched with the app's authenticated client (http) or the cover provider (content).
         val loader = DataSourceBitmapLoader(
@@ -45,9 +47,10 @@ class AudioService : MediaLibraryService() {
 
     // Only the app itself, the system and Android Auto may control playback or browse.
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
-        if (allowed(controllerInfo)) session else null
+        if (allowed(controllerInfo)) session.also { AaLog.add(this, "Verbindung von ${controllerInfo.packageName}") }
+        else { AaLog.add(this, "Abgelehnt: ${controllerInfo.packageName}"); null }
 
-    private fun allowed(c: MediaSession.ControllerInfo) = c.isTrusted || c.packageName in AUTO_PACKAGES
+    private fun allowed(c: MediaSession.ControllerInfo) = c.isTrusted || c.packageName in AUTO_PACKAGES || c.packageName.startsWith("com.google.android.")
 
     private inner class LibraryCallback : MediaLibrarySession.Callback {
         private val abs get() = container.abs
@@ -55,20 +58,35 @@ class AudioService : MediaLibraryService() {
 
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
             if (allowed(controller)) MediaSession.ConnectionResult.AcceptedResultBuilder(session).build()
-            else MediaSession.ConnectionResult.reject()
+            else {
+                AaLog.add(this@AudioService, "onConnect abgelehnt: ${controller.packageName}")
+                MediaSession.ConnectionResult.reject()
+            }
 
-        private fun <T : Any> async(block: suspend () -> LibraryResult<T>): ListenableFuture<LibraryResult<T>> {
+        // Blocking HTTP calls ignore coroutine cancellation, so a separate timer answers Android Auto in time (first set wins).
+        private fun <T : Any> async(fallback: () -> LibraryResult<T> = { LibraryResult.ofError(SessionError.ERROR_UNKNOWN) }, block: suspend () -> LibraryResult<T>): ListenableFuture<LibraryResult<T>> {
             val f = SettableFuture.create<LibraryResult<T>>()
             scope.launch {
-                f.set(runCatching { block() }.getOrElse { LibraryResult.ofError(SessionError.ERROR_UNKNOWN) })
+                kotlinx.coroutines.delay(7_000)
+                if (f.set(fallback())) AaLog.add(this@AudioService, "Zeitüberschreitung, Ersatzantwort")
+            }
+            scope.launch {
+                f.set(runCatching { block() }.getOrElse {
+                    AaLog.add(this@AudioService, "Fehler beim Laden", it)
+                    fallback()
+                })
             }
             return f
         }
 
+        private var libs: List<AbsLibrary> = emptyList()
+
         override fun onGetLibraryRoot(
             session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: MediaLibraryService.LibraryParams?,
-        ): ListenableFuture<LibraryResult<MediaItem>> =
-            Futures.immediateFuture(LibraryResult.ofItem(folder(ROOT, "Hörbücher"), params))
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            AaLog.add(this@AudioService, "Wurzel angefragt von ${browser.packageName}")
+            return Futures.immediateFuture(LibraryResult.ofItem(folder(ROOT, "Hörbücher"), params))
+        }
 
         override fun onGetItem(
             session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String,
@@ -84,11 +102,16 @@ class AudioService : MediaLibraryService() {
         override fun onGetChildren(
             session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String,
             page: Int, pageSize: Int, params: MediaLibraryService.LibraryParams?,
-        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = async {
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = async({
+            LibraryResult.ofItemList(
+                if (parentId == ROOT) ImmutableList.of(folder(RECENT, "Weiterhören")) else ImmutableList.of(), params,
+            )
+        }) {
+            AaLog.add(this@AudioService, "Kinder von $parentId (ABS eingerichtet: ${abs.configured})")
             if (!abs.configured) return@async LibraryResult.ofError(SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED)
             val all: List<MediaItem> = when {
                 parentId == ROOT -> listOf(folder(RECENT, "Weiterhören")) +
-                    abs.libraries().map { folder(LIB + it.id, it.name) }
+                    libs.ifEmpty { abs.libraries().also { libs = it } }.map { folder(LIB + it.id, it.name) }
                 parentId == RECENT -> abs.inProgress().map(::item)
                 parentId.startsWith(LIB) -> abs.items(parentId.removePrefix(LIB)).map(::item)
                 parentId.startsWith(POD) -> abs.detail(parentId.removePrefix(POD)).let { d ->
@@ -97,6 +120,7 @@ class AudioService : MediaLibraryService() {
                 else -> return@async LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
             }
             val from = (page * pageSize).coerceAtMost(all.size)
+            AaLog.add(this@AudioService, "Antwort für $parentId: ${all.size} Einträge")
             LibraryResult.ofItemList(ImmutableList.copyOf(all.subList(from, (from + pageSize).coerceAtMost(all.size))), params)
         }
 

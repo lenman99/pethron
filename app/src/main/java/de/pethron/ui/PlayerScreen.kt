@@ -96,6 +96,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import kotlinx.coroutines.flow.first
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
@@ -132,6 +133,9 @@ private class Prepared(
     val initialSub: Int? = null,
     val startsHls: Boolean = false,
     val initialBurn: Int? = null,
+    val directFor: ((sub: Int?) -> MediaItem)? = null,
+    val hasSubCfg: (Int) -> Boolean = { false },
+    val setTextSub: (Int?) -> Unit = {},
 )
 
 private fun metadata(item: BaseItem) = MediaMetadata.Builder()
@@ -195,35 +199,41 @@ private suspend fun prepare(c: AppContainer, id: String, fromStart: Boolean, liv
     val source = info.mediaSources.firstOrNull { it.id == c.versionChoice[id] }
         ?: info.mediaSources.firstOrNull() ?: error("Keine Medienquelle gefunden")
     // Every text subtitle is side-loaded (the server converts embedded ones), so they can be picked by stream index.
-    val subs = source.mediaStreams.filter { it.type == "Subtitle" && (it.isTextSubtitle || it.isExternal) }.map { s ->
+    val subCfg = source.mediaStreams.filter { it.type == "Subtitle" && (it.isTextSubtitle || it.isExternal) }.associate { s ->
         val (ext, mime) = when (s.codec?.lowercase()) {
             "ass" -> "ass" to MimeTypes.TEXT_SSA
             "ssa" -> "ssa" to MimeTypes.TEXT_SSA
             "vtt", "webvtt" -> "vtt" to MimeTypes.TEXT_VTT
             else -> "srt" to MimeTypes.APPLICATION_SUBRIP
         }
-        MediaItem.SubtitleConfiguration.Builder(Uri.parse(c.api.subtitleUrl(id, source.id, s.index, ext)))
+        s.index to MediaItem.SubtitleConfiguration.Builder(Uri.parse(c.api.subtitleUrl(id, source.id, s.index, ext)))
             .setId("sub${s.index}")
             .setMimeType(mime)
             .setLanguage(s.language)
             .setLabel(s.displayTitle ?: s.language)
             .build()
     }
-    val media = MediaItem.Builder()
-        .setUri(c.api.streamUrl(id, source.id, source.container)).setMediaId(id)
-        .setSubtitleConfigurations(subs).setMediaMetadata(metadata(item)).build()
+    // Only the chosen subtitle is side-loaded: every extra one makes the server extract it from the (huge) file
+    // and delays the start of playback. Others are loaded on demand (see PlayerContent).
+    val plan = resolveTracks(source.mediaStreams, c.choices[id] ?: item.seriesId?.let { c.choices[it] })
+    val burnSub = if (plan.burn) plan.sub else null
+    val firstText = if (plan.burn) null else plan.sub
+    val directFor = { sub: Int? ->
+        MediaItem.Builder()
+            .setUri(c.api.streamUrl(id, source.id, source.container)).setMediaId(id)
+            .setSubtitleConfigurations(listOfNotNull(sub?.let { subCfg[it] })).setMediaMetadata(metadata(item)).build()
+    }
+    var textSub: Int? = firstText
     val hlsFor = { audio: Int?, burn: Int? ->
         MediaItem.Builder()
             .setUri(c.api.hlsUrl(id, source.id, info.playSessionId, audio, burn)).setMediaId(id)
             .setMimeType(MimeTypes.APPLICATION_M3U8)
-            .setSubtitleConfigurations(subs).setMediaMetadata(metadata(item)).build()
+            .setSubtitleConfigurations(listOfNotNull(textSub?.let { subCfg[it] })).setMediaMetadata(metadata(item)).build()
     }
-
-    val plan = resolveTracks(source.mediaStreams, c.choices[id] ?: item.seriesId?.let { c.choices[it] })
-    val burnSub = if (plan.burn) plan.sub else null
     return Prepared(
-        item, source.id, info.playSessionId, if (burnSub != null) hlsFor(plan.audio, burnSub) else media,
+        item, source.id, info.playSessionId, if (burnSub != null) hlsFor(plan.audio, burnSub) else directFor(firstText),
         hlsFor, source.mediaStreams, startMs, offline = false,
+        directFor = directFor, hasSubCfg = { subCfg.containsKey(it) }, setTextSub = { textSub = it },
         initialAudio = plan.audio, initialSub = if (plan.burn) null else plan.sub,
         startsHls = burnSub != null, initialBurn = burnSub,
     )
@@ -282,7 +292,12 @@ fun PlayerScreen(itemId: String, fromStart: Boolean, live: Boolean = false, onSw
 private fun PlayerContent(p: Prepared, c: AppContainer, onSwitch: (String) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val exo = remember {
+        val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(30_000, 60_000, 1_500, 3_000)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
         ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+            .setLoadControl(loadControl)
             .setMediaSourceFactory(c.mediaSourceFactory()).build().apply {
             trackSelectionParameters = trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
@@ -298,12 +313,16 @@ private fun PlayerContent(p: Prepared, c: AppContainer, onSwitch: (String) -> Un
     var hlsMode by remember { mutableStateOf(p.startsHls) }
     var audioHls by remember { mutableStateOf(if (p.startsHls) p.initialAudio else null) }
     var subSel by remember { mutableStateOf(p.initialBurn ?: p.initialSub) }
+    var loadedSub by remember { mutableStateOf(if (p.initialBurn == null) p.initialSub else null) }
     var prefAudioDone by remember { mutableStateOf(p.initialAudio == null || p.startsHls) }
     var burn by remember { mutableStateOf(p.initialBurn != null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var bif by remember { mutableStateOf<BifIndex?>(null) }
     LaunchedEffect(Unit) {
         if (!p.offline && !p.live) {
+            // The preview file can be large; fetching it while the video starts would compete for bandwidth.
+            androidx.compose.runtime.snapshotFlow { buffering }.first { !it }
+            kotlinx.coroutines.delay(5_000)
             val r = runCatching { loadBif(context, c, p.item.id, p.sourceId) }.getOrElse { BifResult(null, it.message) }
             bif = r.index
             if (r.index == null) android.util.Log.w("EmbyFuse", "No BIF: ${r.error}")
@@ -420,6 +439,17 @@ private fun PlayerContent(p: Prepared, c: AppContainer, onSwitch: (String) -> Un
     // Apply the chosen text subtitle (side-loaded tracks are identified by "sub<serverIndex>").
     LaunchedEffect(tracks, subSel, burn) {
         if (p.offline) return@LaunchedEffect
+        val want = subSel
+        if (!burn && want != null && want != loadedSub && p.hasSubCfg(want)) {
+            loadedSub = want
+            p.setTextSub(want)
+            val item = if (hlsMode) p.hlsFor?.invoke(audioHls, null) else p.directFor?.invoke(want)
+            if (item != null) {
+                exo.setMediaItem(item, exo.currentPosition)
+                exo.prepare(); exo.play()
+                return@LaunchedEffect
+            }
+        }
         val group = if (burn) null else subSel?.let { i ->
             tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.getTrackFormat(0).id?.endsWith("sub$i") == true }
         }

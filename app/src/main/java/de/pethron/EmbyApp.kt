@@ -1,5 +1,6 @@
 package de.pethron
 
+import de.pethron.ui.isTv
 import android.app.Application
 import android.content.Context
 import coil.ImageLoader
@@ -57,7 +58,7 @@ class AppContainer(private val context: Context) {
 }
 
 class EmbyApp : Application(), ImageLoaderFactory {
-    override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this).okHttpClient(container.mediaClient).crossfade(350).build()
+    override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this).okHttpClient(container.mediaClient).crossfade(if (this.isTv()) 0 else 350).build()
 
     lateinit var container: AppContainer
         private set

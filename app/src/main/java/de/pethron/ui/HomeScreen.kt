@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package de.pethron.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -12,6 +14,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.type
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -30,6 +33,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -118,13 +122,19 @@ fun HomeScreen(
 
     LoadView(state, onRetry = { retry++ }) { data ->
         val heroes = data.hero
+        val menuFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        val heroFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        val isTvDevice = LocalContext.current.isTv()
+        androidx.compose.runtime.LaunchedEffect(heroes.isNotEmpty()) {
+            if (isTvDevice && heroes.isNotEmpty()) { kotlinx.coroutines.delay(250); runCatching { heroFocus.requestFocus() } }
+        }
         Box(Modifier.fillMaxSize()) {
             LazyColumn(contentPadding = PaddingValues(bottom = 24.dp + LocalTabInsets.current.calculateBottomPadding())) {
-                item { if (heroes.isNotEmpty()) Hero(heroes, onOpen = onOpen, onPlay = onPlay) else Spacer(Modifier.statusBarsPadding().height(56.dp)) }
+                item { if (heroes.isNotEmpty()) Hero(heroes, onOpen = onOpen, onPlay = onPlay, menuFocus = menuFocus, heroFocus = heroFocus) else Spacer(Modifier.statusBarsPadding().height(56.dp)) }
                 if (data.resume.isNotEmpty()) {
                     item { SectionTitle("Weiterschauen") }
                     item {
-                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                        LazyRow(modifier = androidx.compose.ui.Modifier.focusRestorer(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
                             items(data.resume, key = { it.id }) { LandscapeCard(it, inResume = true, onClick = { onOpen(it) }) }
                         }
                     }
@@ -132,14 +142,14 @@ fun HomeScreen(
                 if (data.nextUp.isNotEmpty()) {
                     item { SectionTitle("Als Nächstes") }
                     item {
-                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                        LazyRow(modifier = androidx.compose.ui.Modifier.focusRestorer(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
                             items(data.nextUp, key = { it.id }) { LandscapeCard(it, onClick = { onOpen(it) }) }
                         }
                     }
                 }
                 item { SectionTitle("Bibliotheken") }
                 item {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                    LazyRow(modifier = androidx.compose.ui.Modifier.focusRestorer(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
                         items(data.views, key = { it.id }) { lib ->
                             Box(
                                 Modifier.width(180.dp).aspectRatio(16f / 9f)
@@ -161,7 +171,7 @@ fun HomeScreen(
                 data.shelves.forEach { shelf ->
                     item(key = "t" + shelf.library.id) { SectionTitle("Neu in ${shelf.library.name}") }
                     item(key = "r" + shelf.library.id) {
-                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                        LazyRow(modifier = androidx.compose.ui.Modifier.focusRestorer(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
                             items(shelf.items, key = { it.id }) { PosterCard(it, onClick = { onOpen(it) }) }
                         }
                     }
@@ -169,7 +179,14 @@ fun HomeScreen(
             }
             var menu by remember { mutableStateOf(false) }
             if (LocalContext.current.isTv()) Box(Modifier.align(Alignment.TopEnd).statusBarsPadding()) {
-                IconButton(onClick = { menu = true }, modifier = Modifier.tvRing()) { Icon(Icons.Default.MoreVert, "Menü") }
+                IconButton(onClick = { menu = true }, modifier = Modifier.focusRequester(menuFocus)
+                    .onPreviewKeyEvent { e ->
+                        if (e.key == Key.DirectionDown || e.key == Key.DirectionLeft) {
+                            if (e.type == KeyEventType.KeyDown) runCatching { heroFocus.requestFocus() }
+                            true
+                        } else false
+                    }
+                    .tvRing()) { Icon(Icons.Default.MoreVert, "Menü") }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(text = { Text("Abmelden (${c.session.userName})") }, onClick = { menu = false; onLogout() })
                 }
@@ -180,7 +197,7 @@ fun HomeScreen(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Hero(items: List<BaseItem>, onOpen: (BaseItem) -> Unit, onPlay: (BaseItem) -> Unit) {
+private fun Hero(items: List<BaseItem>, onOpen: (BaseItem) -> Unit, onPlay: (BaseItem) -> Unit, menuFocus: androidx.compose.ui.focus.FocusRequester? = null, heroFocus: androidx.compose.ui.focus.FocusRequester? = null) {
     val context = LocalContext.current
     val api = context.container.api
     val tv = remember { context.isTv() }
@@ -193,20 +210,21 @@ private fun Hero(items: List<BaseItem>, onOpen: (BaseItem) -> Unit, onPlay: (Bas
             if (pager.isScrollInProgress) return@LaunchedEffect
             val next = pager.settledPage + 1
             // Wrapping around jumps directly instead of animating through all pages.
-            if (next < items.size) pager.animateScrollToPage(next, animationSpec = androidx.compose.animation.core.tween(500))
+            if (tv) pager.scrollToPage(if (next < items.size) next else 0)
+            else if (next < items.size) pager.animateScrollToPage(next, animationSpec = androidx.compose.animation.core.tween(500))
             else pager.scrollToPage(0)
         }
     }
     val size = if (tv) Modifier.fillMaxWidth().height(340.dp) else Modifier.fillMaxWidth().aspectRatio(16f / 10f)
     Box(size.clip(RoundedCornerShape(0.dp))) {
-        HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, userScrollEnabled = !tv) { i ->
+        HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = if (tv) 0 else 1, userScrollEnabled = !tv) { i ->
             val item = items[i]
             var menu by remember { mutableStateOf(false) }
             Box(Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.tvFocus(RoundedCornerShape(0.dp), scaleOnFocus = false).combinedClickable(onClick = { onOpen(item) }, onLongClick = { menu = true }))) {
                 ItemMenu(item, menu, { menu = false }, false)
                 val active = pager.settledPage == i
                 val zoom by androidx.compose.animation.core.animateFloatAsState(
-                    if (active) 1.08f else 1f, androidx.compose.animation.core.tween(if (active) 8000 else 0, easing = androidx.compose.animation.core.LinearEasing), label = "zoom",
+                    if (active && !tv) 1.08f else 1f, androidx.compose.animation.core.tween(if (active) 8000 else 0, easing = androidx.compose.animation.core.LinearEasing), label = "zoom",
                 )
                 AsyncImage(
                     api.backdropUrl(item), null,
@@ -221,7 +239,8 @@ private fun Hero(items: List<BaseItem>, onOpen: (BaseItem) -> Unit, onPlay: (Bas
                     // Backdrop first, then the logo fade in.
                     androidx.compose.animation.AnimatedVisibility(
                         visible = active,
-                        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(800, delayMillis = 500)) +
+                        enter = if (tv) androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)) else
+                            androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(800, delayMillis = 500)) +
                             androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(800, delayMillis = 500)) { it / 5 },
                         exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(250)),
                     ) {
@@ -236,6 +255,10 @@ private fun Hero(items: List<BaseItem>, onOpen: (BaseItem) -> Unit, onPlay: (Bas
             Box(
                 Modifier.fillMaxSize()
                     .onPreviewKeyEvent { e ->
+                        if (e.key == Key.DirectionUp && menuFocus != null) {
+                            if (e.type == KeyEventType.KeyDown) runCatching { menuFocus.requestFocus() }
+                            return@onPreviewKeyEvent true
+                        }
                         val d = when (e.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0 }
                         if (d == 0) return@onPreviewKeyEvent false
                         val target = pager.currentPage + d
@@ -245,6 +268,7 @@ private fun Hero(items: List<BaseItem>, onOpen: (BaseItem) -> Unit, onPlay: (Bas
                         }
                         target in items.indices
                     }
+                    .then(if (heroFocus != null) Modifier.focusRequester(heroFocus) else Modifier)
                     .tvFocus(RoundedCornerShape(0.dp), scaleOnFocus = false)
                     .combinedClickable(onClick = { onOpen(items[pager.currentPage]) }, onLongClick = { onPlay(items[pager.currentPage]) })
             )

@@ -2,6 +2,51 @@
 
 Die Versionen 0.1.0 bis 0.34.0 wurden nachträglich anhand von Änderungszeit und Chatverlauf zugeordnet und sind daher nur ungefähr.
 
+## 0.44.0
+- Seerr: In der Detailansicht steht, von wem ein Titel angefragt wurde; in der Anfragenliste fällt der Name auf Benutzername/E-Mail zurück, falls kein Anzeigename existiert
+
+## 0.43.1
+- Audiobookshelf: Anmeldung funktioniert wieder mit neuen Servern (liefern `accessToken` statt `token`); abgelaufene Tokens werden automatisch erneuert. Echte Fehler des https-Servers werden angezeigt
+
+## 0.43.0
+- Player: Die Vorschaubilder (BIF) werden erst nach dem Start geladen und konkurrieren nicht mehr mit dem Video um Bandbreite; Puffer so eingestellt, dass 4K schneller startet
+- Android Auto: Protokoll unter Einstellungen → „Android Auto“, um zu sehen, was Android Auto anfragt
+
+## 0.42.1
+- Android Auto: Antwortet nach spätestens 7 s statt endlos zu laden (Zeitlimit griff bei blockierenden Netzwerkaufrufen nicht); Bibliotheken werden zwischengespeichert, bei Fehlern erscheint zumindest „Weiterhören“
+
+## 0.42.0
+- TV: Weniger Animationen für flüssigere Bedienung auf dem Fire TV Stick (kein Banner-Zoom, keine Karten-Einblendung, keine Bild-Überblendung, kurze Seitenwechsel, sofortiger Bannerwechsel); Handy unverändert
+
+## 0.41.5
+- Wiedergabe: Es wird nur noch der gewählte Untertitel vorab geladen (vorher alle, was bei 4K-Filmen den Start stark verzögerte); weitere werden bei Auswahl nachgeladen
+- Android Auto: Verbindung von Google-Paketen wird nicht mehr abgelehnt, Anfragen laufen nach 12 s in einen Fehler statt endlos zu laden
+- Fire TV: Eigener TV-Einstiegspunkt, damit die Kachel das Banner statt nur des Logos zeigt
+
+## 0.41.4
+- TV: Startfokus liegt im Banner; Hoch springt zum Menü (⋮) oben rechts, Runter/Links zurück ins Banner
+
+## 0.41.3
+- TV: Reihen merken sich den Fokus (kein seitliches Springen in der Besetzung beim Runterscrollen)
+
+## 0.41.2
+- Splash: Der Schriftzug blendete zusammen mit dem Hintergrund aus (gemeinsame Ebene); jetzt blendet nur der Hintergrund aus
+- TV: Fokus-Animation ohne Nachfedern (kürzer und flüssiger), schnellere Karten-Einblendung
+
+## 0.41.1
+- Anfragen: „In Bearbeitung“ entfernt; „Angefragt“ ist rot, Teilweise verfügbar gelb, Verfügbar grün
+- Leiste mit Schriftzug erscheint nach der Startanimation ohne Einblend-Animation (kein Aus-/Einblenden mehr)
+
+## 0.41.0
+- Anfragen: „In Bearbeitung“ nur, wenn der Download wirklich läuft (Seerr `downloadStatus`); freigegebene, noch nicht geladene Titel bleiben „Angefragt“
+
+## 0.40.0
+- Splash: Schriftzug wird ohne Aus- und Einblenden von der Animation in die Leiste übergeben
+
+## 0.39.0
+- Splash: das stilisierte P fliegt mit dem Schriftzug nach oben links und bleibt in der Leiste
+- Anfragen: „Angefragt“ bis der Download startet, dann „In Bearbeitung“ (Status aus dem Seerr-Medienstatus)
+
 ## 0.38.0
 - Paket-ID von `de.lennart.embyfuse` auf `de.pethron` geändert (neue App: alte Version vorher deinstallieren, Anmeldung neu)
 

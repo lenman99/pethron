@@ -251,7 +251,7 @@ fun Context.isTv(): Boolean {
 fun Modifier.tvFocus(shape: Shape = RoundedCornerShape(10.dp), scaleOnFocus: Boolean = true, inset: Dp = 0.dp): Modifier {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        if (focused && scaleOnFocus) 1.07f else 1f, spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow), label = "focus",
+        if (focused && scaleOnFocus) 1.06f else 1f, tween(130, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "focus",
     )
     val pad = if (LocalContext.current.isTv()) inset else 0.dp
     return this
@@ -274,8 +274,9 @@ fun Modifier.pressClick(onClick: () -> Unit, onLongClick: (() -> Unit)? = null):
 /** Fades and slides a card in when it first appears. */
 @Composable
 fun Modifier.appear(): Modifier {
+    if (LocalContext.current.isTv()) return this
     val a = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { a.animateTo(1f, tween(380)) }
+    LaunchedEffect(Unit) { a.animateTo(1f, tween(240)) }
     return graphicsLayer { alpha = a.value; translationY = (1f - a.value) * 28f }
 }
 

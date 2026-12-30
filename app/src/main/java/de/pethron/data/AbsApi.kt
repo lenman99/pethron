@@ -2,6 +2,7 @@ package de.pethron.data
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -38,6 +39,10 @@ class AbsStore(context: Context, private val session: SessionStore) {
     var token: String
         get() = SecretBox.get(sp, k("token"))
         set(v) = SecretBox.put(sp, k("token"), v)
+
+    var refreshToken: String
+        get() = SecretBox.get(sp, k("refresh"))
+        set(v) = SecretBox.put(sp, k("refresh"), v)
 
     val configured get() = session.userId.isNotEmpty() && url.isNotEmpty() && token.isNotEmpty()
 }
@@ -92,23 +97,52 @@ class AbsApi(private val store: AbsStore, private val deviceId: () -> String) {
     suspend fun ping() { call("GET", "/ping") }
     val url get() = store.url
 
-    fun disconnect() { store.url = ""; store.token = "" }
+    fun disconnect() { store.url = ""; store.token = ""; store.refreshToken = "" }
 
     private fun normalize(input: String): String = Net.normalizeServer(input)
 
     /** Credentials for the Audiobookshelf server only (media playback and covers). */
     fun authRules(): List<AuthRule> = listOf(AuthRule(Net.origin(store.url), "Authorization", "Bearer ${store.token}"))
 
+    private val refreshLock = kotlinx.coroutines.sync.Mutex()
+
+    /** Newer servers hand out short-lived access tokens plus a refresh token; trade the latter for a new pair. */
+    private suspend fun refresh(failed: String): Boolean = refreshLock.withLock {
+        if (store.token != failed) return@withLock true // another call already refreshed
+        val rt = store.refreshToken
+        if (rt.isEmpty()) return@withLock false
+        runCatching {
+            val o = request("POST", "/auth/refresh", emptyMap(), null, store.url, "", mapOf("x-refresh-token" to rt)) as? JsonObject
+            val user = o?.get("user") as? JsonObject
+            val at = (user?.get("accessToken") as? JsonPrimitive)?.contentOrNull ?: return@runCatching false
+            store.token = at
+            (user["refreshToken"] as? JsonPrimitive)?.contentOrNull?.let { store.refreshToken = it }
+            true
+        }.getOrDefault(false)
+    }
+
     private suspend fun call(
         method: String, path: String, params: Map<String, String> = emptyMap(), body: JsonElement? = null,
         base: String = store.url, token: String = store.token,
+    ): JsonElement = try {
+        request(method, path, params, body, base, token)
+    } catch (e: HttpStatusException) {
+        if (e.code == 401 && token.isNotEmpty() && base == store.url && refresh(token)) request(method, path, params, body, base, store.token) else throw e
+    }
+
+    private class HttpStatusException(val code: Int, msg: String) : IOException(msg)
+
+    private suspend fun request(
+        method: String, path: String, params: Map<String, String>, body: JsonElement?,
+        base: String, token: String, headers: Map<String, String> = emptyMap(),
     ): JsonElement = withContext(Dispatchers.IO) {
         val u = (base + path).toHttpUrl().newBuilder().apply { params.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
-        val b = Request.Builder().url(u).header("Authorization", "Bearer $token")
+        val b = Request.Builder().url(u).apply { if (token.isNotEmpty()) header("Authorization", "Bearer $token") }
+        headers.forEach { (k, v) -> b.header(k, v) }
         val req = if (method == "POST") b.post((body?.toString() ?: "{}").toRequestBody("application/json".toMediaType())).build() else b.get().build()
         client.newCall(req).execute().use { r ->
             val text = r.body?.string().orEmpty()
-            if (!r.isSuccessful) throw IOException("HTTP ${r.code}" + if (text.isNotBlank() && text.length < 120) ": $text" else "")
+            if (!r.isSuccessful) throw HttpStatusException(r.code, "HTTP ${r.code}" + if (text.isNotBlank() && text.length < 120) ": $text" else "")
             if (text.isBlank() || !text.trimStart().startsWith("{") && !text.trimStart().startsWith("[")) JsonNull else Json.parseToJsonElement(text)
         }
     }
@@ -116,22 +150,30 @@ class AbsApi(private val store: AbsStore, private val deviceId: () -> String) {
     suspend fun connectWithLogin(server: String, user: String, password: String) {
         var base = normalize(server)
         val body = buildJsonObject { put("username", user); put("password", password) }
-        var r = call("POST", "/login", body = body, base = base, token = "")
+        val hdr = mapOf("x-return-tokens" to "true")
+        var r = request("POST", "/login", emptyMap(), body, base, "", hdr)
         // A http->https redirect turns the POST into a GET and yields no JSON; retry directly with https.
         if (r !is JsonObject && base.startsWith("http://")) {
             val https = "https://" + base.removePrefix("http://")
-            val r2 = runCatching { call("POST", "/login", body = body, base = https, token = "") }.getOrNull()
-            if (r2 is JsonObject) { r = r2; base = https }
+            val r2 = runCatching { request("POST", "/login", emptyMap(), body, https, "", hdr) }
+            // A real answer from the https server (e.g. 401 for wrong credentials) is more useful than the redirect symptom.
+            r2.exceptionOrNull()?.let { throw it }
+            val v = r2.getOrNull()
+            if (v is JsonObject) { r = v; base = https }
         }
-        val token = ((r as? JsonObject)?.get("user") as? JsonObject)?.get("token")?.let { it as? JsonPrimitive }?.contentOrNull
+        val user = (r as? JsonObject)?.get("user") as? JsonObject
+        // Newer servers return accessToken/refreshToken, older ones a permanent token.
+        val token = listOf("accessToken", "token").firstNotNullOfOrNull { (user?.get(it) as? JsonPrimitive)?.contentOrNull }
             ?: throw IOException("Keine gültige Antwort vom Server – URL prüfen (evtl. https:// oder Port angeben)")
         store.url = base; store.token = token
+        store.refreshToken = (user?.get("refreshToken") as? JsonPrimitive)?.contentOrNull.orEmpty()
     }
 
     suspend fun connectWithToken(server: String, token: String) {
         val base = normalize(server)
         call("GET", "/api/me", base = base, token = token.trim())
         store.url = base; store.token = token.trim()
+        store.refreshToken = ""
     }
 
     private fun str(o: JsonObject?, k: String) = (o?.get(k) as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull

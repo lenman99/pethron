@@ -233,10 +233,10 @@ fun AppNav() {
         ) {
         NavHost(
             nav, startDestination = if (c.session.loggedIn) "home" else "login",
-            enterTransition = { fadeIn(tween(340)) + slideInHorizontally(tween(340)) { it / 14 } + androidx.compose.animation.scaleIn(tween(340), initialScale = 0.96f) },
-            exitTransition = { fadeOut(tween(200)) },
-            popEnterTransition = { fadeIn(tween(320)) + androidx.compose.animation.scaleIn(tween(320), initialScale = 1.03f) },
-            popExitTransition = { fadeOut(tween(220)) + slideOutHorizontally(tween(260)) { it / 14 } },
+            enterTransition = { if (tv) fadeIn(tween(150)) else fadeIn(tween(340)) + slideInHorizontally(tween(340)) { it / 14 } + androidx.compose.animation.scaleIn(tween(340), initialScale = 0.96f) },
+            exitTransition = { fadeOut(tween(if (tv) 100 else 200)) },
+            popEnterTransition = { if (tv) fadeIn(tween(150)) else fadeIn(tween(320)) + androidx.compose.animation.scaleIn(tween(320), initialScale = 1.03f) },
+            popExitTransition = { if (tv) fadeOut(tween(100)) else fadeOut(tween(220)) + slideOutHorizontally(tween(260)) { it / 14 } },
             modifier = Modifier.weight(1f)
                 .then(if (!tv && onTab) Modifier.nestedScroll(barScroll) else Modifier)
                 .padding(if (tv && miniVisible) padding else if (!tv && !onTab && !fullscreen) androidx.compose.foundation.layout.PaddingValues(bottom = padding.calculateBottomPadding()) else androidx.compose.foundation.layout.PaddingValues()),
@@ -357,17 +357,20 @@ fun AppNav() {
     }
     }
     }
+    // The first appearance (right after the splash) must not slide in, or the wordmark seems to fade out and in.
+    var barEverShown by remember { mutableStateOf(false) }
+    LaunchedEffect(!tv && onTab) { if (!tv && onTab) barEverShown = true }
     androidx.compose.animation.AnimatedVisibility(
         visible = !tv && onTab && !barHidden,
         modifier = Modifier.align(androidx.compose.ui.Alignment.TopStart),
-        enter = slideInVertically(tween(220)) { -it }, exit = slideOutVertically(tween(220)) { -it },
+        enter = if (barEverShown) slideInVertically(tween(220)) { -it } else androidx.compose.animation.EnterTransition.None, exit = slideOutVertically(tween(220)) { -it },
     ) {
     Row(
         Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp).height(48.dp).padding(horizontal = 4.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f).padding(start = 12.dp), contentAlignment = androidx.compose.ui.Alignment.CenterStart) {
-            val a by androidx.compose.animation.core.animateFloatAsState(if (SplashState.played) 1f else 0f, tween(200), label = "mark")
+            val a = if (SplashState.played) 1f else 0f
             WordmarkText(Modifier.graphicsLayer { alpha = a })
         }
         Row(

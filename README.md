@@ -47,7 +47,7 @@ Eine App für Handy/Tablet und Fire TV/Android TV. Die Oberfläche passt sich au
 ### Seerr (Anfragen)
 - Anmeldung per Emby-Login oder API-Key
 - Suche, Anfragen für Filme und Serien (mit Staffelauswahl), Anfragenliste, Freigeben/Ablehnen für Admins
-- Farbige Status-Blasen: Angefragt/In Bearbeitung lila, Teilweise verfügbar gelb, Verfügbar grün
+- Farbige Status-Blasen: Angefragt rot, Teilweise verfügbar gelb, Verfügbar grün
 
 ### Hörbücher (Audiobookshelf)
 - Tabs „Aktuelles“, „Bibliothek“ und „Serien“, Serienseiten und Serien-Link auf der Detailseite
