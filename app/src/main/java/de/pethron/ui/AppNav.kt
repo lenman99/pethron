@@ -265,7 +265,7 @@ fun AppNav() {
                     nav.navigate("login") { popUpTo(0) }
                 }, onAdmin = { nav.navigate("admin") }, onDownloads = { nav.navigate("downloads") })
             }
-            composable("seerr") { SeerrScreen() }
+            composable("seerr") { SeerrScreen(onOpen = { nav.navigate("item/$it") }) }
             composable("audiobooks") {
                 CompositionLocalProvider(LocalAnimScope provides this) {
                     AudiobooksScreen(onOpen = { nav.navigate("audiobook/$it") }, onSeries = { lib, id -> nav.navigate("audioseries/$lib/$id") })

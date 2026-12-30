@@ -13,8 +13,8 @@ android {
         applicationId = "de.pethron"
         minSdk = 26
         targetSdk = 35
-        versionCode = 51
-        versionName = "0.44.0"
+        versionCode = 52
+        versionName = "0.45.0"
     }
 
     // Output file: Pethron-<versionName>-<buildType>.apk

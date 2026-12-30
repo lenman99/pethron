@@ -2,6 +2,9 @@
 
 Die Versionen 0.1.0 bis 0.34.0 wurden nachträglich anhand von Änderungszeit und Chatverlauf zugeordnet und sind daher nur ungefähr.
 
+## 0.45.0
+- Seerr: Ein bereits vorhandener (verfügbarer) Titel öffnet direkt den Film bzw. die Serie in Pethron, in den Suchergebnissen und in der Anfragenliste; nicht vorhandene Titel zeigen weiter die Anfrage-Ansicht
+
 ## 0.44.0
 - Seerr: In der Detailansicht steht, von wem ein Titel angefragt wurde; in der Anfragenliste fällt der Name auf Benutzername/E-Mail zurück, falls kein Anzeigename existiert
 

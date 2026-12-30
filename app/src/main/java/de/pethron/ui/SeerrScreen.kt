@@ -72,6 +72,7 @@ import de.pethron.data.SeerrItem
 import de.pethron.data.SeerrRequest
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 
 private val kinds = listOf(
@@ -79,9 +80,19 @@ private val kinds = listOf(
 )
 
 @Composable
-fun SeerrScreen() {
+fun SeerrScreen(onOpen: (String) -> Unit) {
     val context = LocalContext.current
     val c = context.container
+    val scope = rememberCoroutineScope()
+
+    // Titles that already exist in the library open directly; otherwise [fallback] runs.
+    fun openLocal(type: String, tmdbId: Int, available: Boolean, fallback: () -> Unit) {
+        if (!available) return fallback()
+        scope.launch {
+            val local = runCatching { c.api.findByTmdb(type, tmdbId) }.getOrNull()
+            if (local != null) onOpen(local.id) else fallback()
+        }
+    }
     var kind by remember { mutableStateOf("trending") }
     var query by remember { mutableStateOf("") }
     var active by remember { mutableStateOf("") }
@@ -121,7 +132,7 @@ fun SeerrScreen() {
             }
         }
 
-        if (active.isEmpty() && kind == "requests") RequestsList(c, retry) { retry++ }
+        if (active.isEmpty() && kind == "requests") RequestsList(c, retry, onOpenLocal = ::openLocal) { retry++ }
         else {
             val state by rememberLoad(kind, active, retry) {
                 if (active.isNotEmpty()) c.seerr.search(active) else c.seerr.discover(kind)
@@ -134,7 +145,7 @@ fun SeerrScreen() {
                     GridCells.Adaptive(110.dp), contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 16.dp + ins.calculateBottomPadding()),
                     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(list, key = { it.type + it.id }) { SeerrCard(it) { selected = it } }
+                    items(list, key = { it.type + it.id }) { SeerrCard(it) { openLocal(it.type, it.id, it.status >= 4) { selected = it } } }
                 }
             }
         }
@@ -240,7 +251,7 @@ private fun DetailDialog(item: SeerrItem, c: AppContainer, onClose: () -> Unit, 
 }
 
 @Composable
-private fun RequestsList(c: AppContainer, retry: Int, onChanged: () -> Unit) {
+private fun RequestsList(c: AppContainer, retry: Int, onOpenLocal: (String, Int, Boolean, () -> Unit) -> Unit, onChanged: () -> Unit) {
     val context = LocalContext.current
     val admin by c.isAdmin.collectAsState()
     val state by rememberLoad(retry) {
@@ -260,7 +271,7 @@ private fun RequestsList(c: AppContainer, retry: Int, onChanged: () -> Unit) {
         }
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(list, key = { it.id }) { r ->
-                Card(Modifier.fillMaxWidth()) {
+                Card(Modifier.fillMaxWidth().clickable { onOpenLocal(r.type, r.tmdbId, r.mediaStatus >= 4 && r.status != 3) {} }) {
                     Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.width(56.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
                             AsyncImage(r.item?.posterUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

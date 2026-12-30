@@ -173,6 +173,12 @@ class EmbyApi(private val session: SessionStore) {
         "SearchTerm" to search, "PersonIds" to personId, "Fields" to FIELDS, "EnableImageTypes" to IMAGE_TYPES,
     )
 
+    /** Looks up a library title by its TMDB id (used to jump from Seerr to the local movie/series). */
+    suspend fun findByTmdb(type: String, tmdbId: Int): BaseItem? = get<ItemsResponse>(
+        "/Users/$uid/Items", "AnyProviderIdEquals" to "tmdb.$tmdbId", "Recursive" to true,
+        "IncludeItemTypes" to if (type == "tv") "Series" else "Movie", "Limit" to 1, "Fields" to FIELDS,
+    ).items.firstOrNull()
+
     suspend fun item(id: String): BaseItem =
         get("/Users/$uid/Items/$id", "Fields" to "$FIELDS,MediaSources,Chapters,People")
 
